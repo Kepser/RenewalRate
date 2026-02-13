@@ -37,7 +37,7 @@ function run_many_LIF(N::Int, P::Int, n_layers::Int, n_samples::Int; g::global_p
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params_LIF(N, P, n_layers, external_input, discrete=true, α=30, J=0.47, g=g, seed=sample_seed)
+        network_params = generate_ff_params(LIF_discrete, N, P, n_layers, external_input, α=30, J=0.47, g=g, seed=sample_seed)
         
         NMSE_all_gr, NMSE_all_out_gr, NMSE_all_cr, NMSE_all_out_cr, NMSE_all_cro, NMSE_all_out_cro, NMSE_all_ln, NMSE_all_out_ln, normalisation_consts, normalisation_consts_out = run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params, seed=trial_seed, show_progress=show_rate_progress, tau=5.0, linearisation_fraction=0.3)
 

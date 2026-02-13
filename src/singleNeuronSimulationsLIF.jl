@@ -1,25 +1,11 @@
-# Relies on FunctionsLIF.jl
-
-struct sn_params_LIF
-    I_ext::Array{Float64} # n_steps+1
-    parameters::AbstractLIF
-    g::global_parameters    
-    N::Int
-
-    # Array assertions
-    function sn_params_LIF(I_ext::Array{Float64}, parameters::AbstractLIF, g::global_parameters; N::Int=1)
-        (size(I_ext) == (g.n_steps+1,)) || throw(ArgumentError("I_ext must have size (n_steps+1,)!"))
-
-        return new(I_ext, parameters, g, N)
-    end
-end
+# Relies on singleNeuronSimulations.jl
 
 ###################
 # Spiking network #
 ###################
 
-function run_single_spiking(simulation_params::sn_params_LIF; seed=nothing, show_progress::Bool=false)
-    if seed !== nothing
+function run_single_spiking(simulation_params::sn_params{<:AbstractLIF}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -72,8 +58,8 @@ function run_single_spiking(simulation_params::sn_params_LIF; seed=nothing, show
     return h, did_spike, u
 end
 
-function run_single_spiking_alt(simulation_params::sn_params_LIF; seed=nothing, show_progress::Bool=false)
-    if seed !== nothing
+function run_single_spiking_alt(simulation_params::sn_params{<:AbstractLIF}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -112,7 +98,7 @@ end
 
 
 
-function run_single_history_dependent_rate(simulation_params::sn_params_LIF; show_progress::Bool=false)
+function run_single_history_dependent_rate(simulation_params::sn_params{<:AbstractLIF}; show_progress::Bool=false)
     # Unpack variables
     I_ext = simulation_params.I_ext
     parameters = simulation_params.parameters

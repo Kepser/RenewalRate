@@ -1,4 +1,4 @@
-# Relies on Functions.jl
+# Relies on functions.jl
 
 using StatsBase # for weighted sampling, mean, variance, ...
 import Random # to set the random seed and shuffle arrays
@@ -89,6 +89,8 @@ Base.broadcastable(x::LIF_parameters) = Ref(x)
 Base.broadcastable(x::LIF_parameters_discrete) = Ref(x)
 const DEFAULT_LIF_PARAMETERS = LIF_parameters()
 const DEFAULT_LIF_PARAMETERS_DISCRETE = LIF_parameters_discrete()
+const LIF = LIF_parameters # alias
+const LIF_discrete = LIF_parameters_discrete # alias
 
 ##########################################################################################
 # Functions are defined for scalars, and are broadcast for arrays depending on the input #

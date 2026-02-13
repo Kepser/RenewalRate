@@ -1,4 +1,4 @@
-# Relies on FunctionsSRM0.jl and multilayerNetworksSRM0.jl
+# Relies on functionsSRM0.jl and multilayerNetworks.jl
 
 ######################
 # Network parameters #
@@ -6,7 +6,7 @@
 
 function generate_ff_params_SRM0_tau(N::Int, P::Int, tau_eta::Float64, n_layers::Int, lambda_in::AbstractArray; homogeneous_parameters=nothing, hidden_parameters=nothing, α::Number=1, J::Number=1, g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, seed=nothing)
     # For preset refractory time constant tau_eta
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     
@@ -38,7 +38,7 @@ function generate_ff_params_SRM0_tau(N::Int, P::Int, tau_eta::Float64, n_layers:
         fill!(all_parameters, homogeneous_parameters)
     end
 
-    if seed !== nothing # reset seed such that first layer embedding is independent of N for same seed
+    if !isnothing(seed) # reset seed such that first layer embedding is independent of N for same seed
         Random.seed!(seed)
     end
 
@@ -68,16 +68,16 @@ function generate_ff_params_SRM0_tau(N::Int, P::Int, tau_eta::Float64, n_layers:
 
     lambda_in_scaled = α * copy(lambda_in)
 
-    return ff_params_SRM0(F, G, J, lambda_in_scaled, all_parameters, out_parameters, g)
+    return ff_params{SRM0_parameters}(F, G, J, lambda_in_scaled, all_parameters, out_parameters, g)
 end
 
 ##################
 # Spiking and GR #
 ##################
 
-function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_SRM0; seed=nothing, show_progress::Bool=false)
+function run_spiking_vs_history_dependent_rate_online(network_params::ff_params{SRM0}; seed=nothing, show_progress::Bool=false)
     # runs both the spiking network and the rate network simultaneously without storing trajectories
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -97,8 +97,8 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
     h_s_current = getproperty.(all_parameters, :u_rest) # Float64; (n_layers, N)
     h_out_s_current = fill(out_parameters.u_rest, (P,)) # Float64; (P)
 
-    all_lambda_s_current = zeros(n_layers+1, P)
-    all_lambda_s_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_s_current = zeros(n_layers+1, P)
+    lambda_s_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
     last_spikes_step = reshape(generate_last_spikes(vcat(h_s_current...), vcat(all_parameters...), g), size(h_s_current)) .+ 1 # from individual parameters
@@ -119,8 +119,8 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
 
     r_current = gain(h_r_current, all_parameters, g) # Float64; (n_layers, N)
 
-    all_lambda_r_current = copy(all_lambda_s_current)
-    all_lambda_r_buffer = copy(all_lambda_s_buffer) 
+    lambda_r_current = copy(lambda_s_current)
+    lambda_r_buffer = copy(lambda_s_buffer) 
 
     Q = initialise_Q(h_r_current, r_current, buffer_size, all_parameters, g) # shape (buffer_size, n_layers, N)
 
@@ -155,14 +155,14 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
         # Spiking network update #
 
         # update buffer
-        shift_first_dimension!(all_lambda_s_buffer, 1) # move 1 back in time 
-        all_lambda_s_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_s_buffer[1, 2:end, :] .= all_lambda_s_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_s_buffer, 1) # move 1 back in time 
+        lambda_s_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_s_buffer[1, 2:end, :] .= lambda_s_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers            
             if step > g.delay_steps
-                I_in_s = J * F[l, :, :]' * all_lambda_s_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_s = J * F[l, :, :]' * lambda_s_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_s .= 0
             end
@@ -173,14 +173,14 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
             did_spike .= rand(N) .< p_spikes
             last_spikes_step[l, did_spike] .= step
 
-            all_lambda_s_current[l+1, :] = G[l, :, :] * did_spike / g.dt / N
+            lambda_s_current[l+1, :] = G[l, :, :] * did_spike / g.dt / N
 
             # spiking FR is fit per layer as `did_spike` is a shared temporary array
             fit!.(view(FRs, l, :), did_spike)
         end
 
         if step > g.delay_steps
-            I_out_s = J * all_lambda_s_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_s = J * lambda_s_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_s_current = broadcast(update_potential, h_out_s_current, I_out_s, [out_parameters], [g])
 
@@ -188,9 +188,9 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
         # Rate network update #
         
         # update buffers
-        shift_first_dimension!(all_lambda_r_buffer, 1) # move 1 back in time 
-        all_lambda_r_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_r_buffer[1, 2:end, :] .= all_lambda_r_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_r_buffer, 1) # move 1 back in time 
+        lambda_r_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_r_buffer[1, 2:end, :] .= lambda_r_current[2:end, :] # all other layers
 
         shift_first_dimension!(Q, 1) # move Q buffer back one in time
         Q[1, :, :] = copy(r_current) # k=0 gives activity itself, no dt! (called r_current but is actually r of previous step)
@@ -198,7 +198,7 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
         # update neurons
         for l in 1:n_layers
             if step > g.delay_steps
-                I_in_r = J * F[l, :, :]' * all_lambda_r_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_r = J * F[l, :, :]' * lambda_r_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_r .= 0
             end
@@ -219,12 +219,12 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_
                 r_current[l, i] = ((1 - exps_inst[i])/g.dt) - sum((exps_now .- exps_inst[i]) .* Q[:, l, i])
             end
 
-            all_lambda_r_current[l+1, :] = G[l, :, :] * r_current[l, :] / N
+            lambda_r_current[l+1, :] = G[l, :, :] * r_current[l, :] / N
         end
         h_r_prev = copy(h_r_current)
 
         if step > g.delay_steps
-            I_out_r = J * all_lambda_r_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_r = J * lambda_r_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_r_current = broadcast(update_potential, h_out_r_current, I_out_r, [out_parameters], [g])
 
@@ -280,9 +280,9 @@ end
 # Spiking and HDR and OR #
 ##########################
 
-function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_params::ff_params_SRM0; seed=nothing, show_progress::Bool=false, tau::Number=10.0)
+function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_params::ff_params{SRM0}; seed=nothing, show_progress::Bool=false, tau::Number=10.0)
     # runs both the spiking network and the rate network simultaneously without storing trajectories
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -303,8 +303,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
     h_s_current = getproperty.(all_parameters, :u_rest) # Float64; (n_layers, N)
     h_out_s_current = fill(out_parameters.u_rest, (P,)) # Float64; (P)
 
-    all_lambda_s_current = zeros(n_layers+1, P)
-    all_lambda_s_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_s_current = zeros(n_layers+1, P)
+    lambda_s_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
     last_spikes_step = reshape(generate_last_spikes(vcat(h_s_current...), vcat(all_parameters...), g), size(h_s_current)) .+ 1 # from individual parameters
@@ -325,8 +325,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
 
     r_current = gain(h_r_current, all_parameters, g) # Float64; (n_layers, N)
 
-    all_lambda_r_current = copy(all_lambda_s_current)
-    all_lambda_r_buffer = copy(all_lambda_s_buffer) 
+    lambda_r_current = copy(lambda_s_current)
+    lambda_r_buffer = copy(lambda_s_buffer) 
 
     Q = initialise_Q(h_r_current, r_current, buffer_size, all_parameters, g) # shape (buffer_size, n_layers, N)
 
@@ -368,8 +368,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
     cr_current = similar(h_cr_current)
     @views gain_approx!(cr_current, h_cr_current, lerps) # views is necessary to write in place to slice!
 
-    all_lambda_cr_current = zeros(n_layers+1, P)
-    all_lambda_cr_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_cr_current = zeros(n_layers+1, P)
+    lambda_cr_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     I_in_cr = zeros(N)
     I_out_cr = zeros(P)
@@ -377,8 +377,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
     cro_current = similar(h_cro_current)
     @views gain_approx!(cro_current, h_cro_current, lerps) # views is necessary to write in place to slice!
 
-    all_lambda_cro_current = zeros(n_layers+1, P)
-    all_lambda_cro_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_cro_current = zeros(n_layers+1, P)
+    lambda_cro_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     I_in_cro = zeros(N)
     I_out_cro = zeros(P)
@@ -423,14 +423,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
         # Spiking network update #
 
         # update buffer
-        shift_first_dimension!(all_lambda_s_buffer, 1) # move 1 back in time 
-        all_lambda_s_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_s_buffer[1, 2:end, :] .= all_lambda_s_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_s_buffer, 1) # move 1 back in time 
+        lambda_s_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_s_buffer[1, 2:end, :] .= lambda_s_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers            
             if step > g.delay_steps
-                I_in_s = J * F[l, :, :]' * all_lambda_s_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_s = J * F[l, :, :]' * lambda_s_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_s .= 0
             end
@@ -441,14 +441,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
             did_spike .= rand(N) .< p_spikes
             last_spikes_step[l, did_spike] .= step
 
-            all_lambda_s_current[l+1, :] = G[l, :, :] * did_spike / g.dt / N
+            lambda_s_current[l+1, :] = G[l, :, :] * did_spike / g.dt / N
             
             # spiking FR is fit per layer as `did_spike` is a shared temporary array
             fit!.(view(FRs, l, :), did_spike)
         end
 
         if step > g.delay_steps
-            I_out_s = J * all_lambda_s_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_s = J * lambda_s_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_s_current = broadcast(update_potential, h_out_s_current, I_out_s, [out_parameters], [g])
 
@@ -456,9 +456,9 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
         # HD Rate network update #
         
         # update buffers
-        shift_first_dimension!(all_lambda_r_buffer, 1) # move 1 back in time 
-        all_lambda_r_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_r_buffer[1, 2:end, :] .= all_lambda_r_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_r_buffer, 1) # move 1 back in time 
+        lambda_r_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_r_buffer[1, 2:end, :] .= lambda_r_current[2:end, :] # all other layers
 
         shift_first_dimension!(Q, 1) # move Q buffer back one in time
         Q[1, :, :] = copy(r_current) # k=0 gives activity itself, no dt! (called r_current but is actually r of previous step)
@@ -466,7 +466,7 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
         # update neurons
         for l in 1:n_layers
             if step > g.delay_steps
-                I_in_r = J * F[l, :, :]' * all_lambda_r_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_r = J * F[l, :, :]' * lambda_r_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_r .= 0
             end
@@ -487,12 +487,12 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
                 r_current[l, i] = ((1 - exps_inst[i])/g.dt) - sum((exps_now .- exps_inst[i]) .* Q[:, l, i])
             end
 
-            all_lambda_r_current[l+1, :] = G[l, :, :] * r_current[l, :] / N
+            lambda_r_current[l+1, :] = G[l, :, :] * r_current[l, :] / N
         end
         h_r_prev = copy(h_r_current)
 
         if step > g.delay_steps
-            I_out_r = J * all_lambda_r_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_r = J * lambda_r_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_r_current = broadcast(update_potential, h_out_r_current, I_out_r, [out_parameters], [g])
 
@@ -501,14 +501,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
         # naive
 
         # update buffer
-        shift_first_dimension!(all_lambda_cr_buffer, 1) # move 1 back in time 
-        all_lambda_cr_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_cr_buffer[1, 2:end, :] .= all_lambda_cr_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_cr_buffer, 1) # move 1 back in time 
+        lambda_cr_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_cr_buffer[1, 2:end, :] .= lambda_cr_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers            
             if step > g.delay_steps
-                I_in_cr = J * F[l, :, :]' * all_lambda_cr_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_cr = J * F[l, :, :]' * lambda_cr_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_cr .= 0
             end
@@ -516,11 +516,11 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
             h_cr_current[l, :] = broadcast(update_potential, h_cr_current[l, :], I_in_cr, all_parameters[l, :], [g])
             @views gain_approx!(cr_current[l, :], h_cr_current[l, :], lerps[l, :]) # must use views!
 
-            all_lambda_cr_current[l+1, :] = G[l, :, :] * cr_current[l, :] / N
+            lambda_cr_current[l+1, :] = G[l, :, :] * cr_current[l, :] / N
         end
 
         if step > g.delay_steps
-            I_out_cr = J * all_lambda_cr_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_cr = J * lambda_cr_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_cr_current = broadcast(update_potential, h_out_cr_current, I_out_cr, [out_parameters], [g])
 
@@ -529,14 +529,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
         # optimised tau
 
         # update buffer
-        shift_first_dimension!(all_lambda_cro_buffer, 1) # move 1 back in time 
-        all_lambda_cro_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_cro_buffer[1, 2:end, :] .= all_lambda_cro_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_cro_buffer, 1) # move 1 back in time 
+        lambda_cro_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_cro_buffer[1, 2:end, :] .= lambda_cro_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers            
             if step > g.delay_steps
-                I_in_cro = J * F[l, :, :]' * all_lambda_cro_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_cro = J * F[l, :, :]' * lambda_cro_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_cro .= 0
             end
@@ -544,11 +544,11 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
             h_cro_current[l, :] = broadcast(update_potential_cr, h_cro_current[l, :], I_in_cro, [tau], all_parameters[l, :], [g])
             @views gain_approx!(cro_current[l, :], h_cro_current[l, :], lerps[l, :]) # must use views!
 
-            all_lambda_cro_current[l+1, :] = G[l, :, :] * cro_current[l, :] / N
+            lambda_cro_current[l+1, :] = G[l, :, :] * cro_current[l, :] / N
         end
 
         if step > g.delay_steps
-            I_out_cro = J * all_lambda_cro_buffer[end, end, :] * sqrt(P) # factoro sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_cro = J * lambda_cro_buffer[end, end, :] * sqrt(P) # factoro sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_cro_current = broadcast(update_potential_cr, h_out_cro_current, I_out_cro, [tau], [out_parameters], [g])
 
@@ -618,9 +618,9 @@ end
 # Spiking and HDR and OR and LNC #
 ##################################
 
-function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params::ff_params_SRM0; seed=nothing, show_progress::Bool=false, tau::Number=10.0, linearisation_fraction::Number=1.0)
+function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params::ff_params{SRM0}; seed=nothing, show_progress::Bool=false, tau::Number=10.0, linearisation_fraction::Number=1.0)
     # runs both the spiking network and the rate network simultaneously without storing trajectories
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -641,8 +641,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
     h_s_current = getproperty.(all_parameters, :u_rest) # Float64; (n_layers, N)
     h_out_s_current = fill(out_parameters.u_rest, (P,)) # Float64; (P)
 
-    all_lambda_s_current = zeros(n_layers+1, P)
-    all_lambda_s_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_s_current = zeros(n_layers+1, P)
+    lambda_s_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
     last_spikes_step = reshape(generate_last_spikes(vcat(h_s_current...), vcat(all_parameters...), g), size(h_s_current)) .+ 1 # from individual parameters
@@ -663,8 +663,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
 
     r_current = gain(h_r_current, all_parameters, g) # Float64; (n_layers, N)
 
-    all_lambda_r_current = copy(all_lambda_s_current)
-    all_lambda_r_buffer = copy(all_lambda_s_buffer) 
+    lambda_r_current = copy(lambda_s_current)
+    lambda_r_buffer = copy(lambda_s_buffer) 
 
     Q = initialise_Q(h_r_current, r_current, buffer_size, all_parameters, g) # shape (buffer_size, n_layers, N)
 
@@ -705,8 +705,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
     cr_current = similar(h_cr_current)
     @views gain_approx!(cr_current, h_cr_current, lerps) # views is necessary to write in place to slice!
 
-    all_lambda_cr_current = zeros(n_layers+1, P)
-    all_lambda_cr_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_cr_current = zeros(n_layers+1, P)
+    lambda_cr_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     I_in_cr = zeros(N)
     I_out_cr = zeros(P)
@@ -714,8 +714,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
     cro_current = similar(h_cro_current)
     @views gain_approx!(cro_current, h_cro_current, lerps) # views is necessary to write in place to slice!
 
-    all_lambda_cro_current = zeros(n_layers+1, P)
-    all_lambda_cro_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
+    lambda_cro_current = zeros(n_layers+1, P)
+    lambda_cro_buffer = zeros(g.delay_steps, n_layers+1, P) # same convention as Q; index 1 is most recent
 
     I_in_cro = zeros(N)
     I_out_cro = zeros(P)
@@ -751,8 +751,8 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
     ln_current = similar(h_lin_current)
     @views gain_approx!(ln_current, h_lin_current, lerps) # views is necessary to write in place to slice!
 
-    all_lambda_ln_current = zeros(n_layers+1, P)
-    all_lambda_ln_buffer = zeros(lr_length + g.delay_steps - 1, n_layers+1, P) # LONGER BUFFER! same convention as Q; index 1 is most recent. Must be initialised as zero!
+    lambda_ln_current = zeros(n_layers+1, P)
+    lambda_ln_buffer = zeros(lr_length + g.delay_steps - 1, n_layers+1, P) # LONGER BUFFER! same convention as Q; index 1 is most recent. Must be initialised as zero!
 
     I_ref_ln = zeros(N)
     I_out_ln = zeros(P)
@@ -802,14 +802,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
         # Spiking network update #
 
         # update buffer
-        shift_first_dimension!(all_lambda_s_buffer, 1) # move 1 back in time 
-        all_lambda_s_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_s_buffer[1, 2:end, :] .= all_lambda_s_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_s_buffer, 1) # move 1 back in time 
+        lambda_s_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_s_buffer[1, 2:end, :] .= lambda_s_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers            
             if step > g.delay_steps
-                I_in_s = J * F[l, :, :]' * all_lambda_s_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_s = J * F[l, :, :]' * lambda_s_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_s .= 0
             end
@@ -820,14 +820,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
             did_spike .= rand(N) .< p_spikes
             last_spikes_step[l, did_spike] .= step
 
-            all_lambda_s_current[l+1, :] = G[l, :, :] * did_spike / g.dt / N
+            lambda_s_current[l+1, :] = G[l, :, :] * did_spike / g.dt / N
             
             # spiking FR is fit per layer as `did_spike` is a shared temporary array
             fit!.(view(FRs, l, :), did_spike)
         end
 
         if step > g.delay_steps
-            I_out_s = J * all_lambda_s_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_s = J * lambda_s_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_s_current = broadcast(update_potential, h_out_s_current, I_out_s, [out_parameters], [g])
 
@@ -835,9 +835,9 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
         # HD Rate network update #
         
         # update buffers
-        shift_first_dimension!(all_lambda_r_buffer, 1) # move 1 back in time 
-        all_lambda_r_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_r_buffer[1, 2:end, :] .= all_lambda_r_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_r_buffer, 1) # move 1 back in time 
+        lambda_r_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_r_buffer[1, 2:end, :] .= lambda_r_current[2:end, :] # all other layers
 
         shift_first_dimension!(Q, 1) # move Q buffer back one in time
         Q[1, :, :] = copy(r_current) # k=0 gives activity itself, no dt! (called r_current but is actually r of previous step)
@@ -845,7 +845,7 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
         # update neurons
         for l in 1:n_layers
             if step > g.delay_steps
-                I_in_r = J * F[l, :, :]' * all_lambda_r_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_r = J * F[l, :, :]' * lambda_r_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_r .= 0
             end
@@ -866,12 +866,12 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
                 r_current[l, i] = ((1 - exps_inst[i])/g.dt) - sum((exps_now .- exps_inst[i]) .* Q[:, l, i])
             end
 
-            all_lambda_r_current[l+1, :] = G[l, :, :] * r_current[l, :] / N
+            lambda_r_current[l+1, :] = G[l, :, :] * r_current[l, :] / N
         end
         h_r_prev = copy(h_r_current)
 
         if step > g.delay_steps
-            I_out_r = J * all_lambda_r_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_r = J * lambda_r_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_r_current = broadcast(update_potential, h_out_r_current, I_out_r, [out_parameters], [g])
 
@@ -880,14 +880,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
         # naive
 
         # update buffer
-        shift_first_dimension!(all_lambda_cr_buffer, 1) # move 1 back in time 
-        all_lambda_cr_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_cr_buffer[1, 2:end, :] .= all_lambda_cr_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_cr_buffer, 1) # move 1 back in time 
+        lambda_cr_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_cr_buffer[1, 2:end, :] .= lambda_cr_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers
             if step > g.delay_steps
-                I_in_cr = J * F[l, :, :]' * all_lambda_cr_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_cr = J * F[l, :, :]' * lambda_cr_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_cr .= 0
             end
@@ -895,11 +895,11 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
             h_cr_current[l, :] = broadcast(update_potential, h_cr_current[l, :], I_in_cr, all_parameters[l, :], [g])
             @views gain_approx!(cr_current[l, :], h_cr_current[l, :], lerps[l, :]) # must use views!
 
-            all_lambda_cr_current[l+1, :] = G[l, :, :] * cr_current[l, :] / N
+            lambda_cr_current[l+1, :] = G[l, :, :] * cr_current[l, :] / N
         end
 
         if step > g.delay_steps
-            I_out_cr = J * all_lambda_cr_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_cr = J * lambda_cr_buffer[end, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_cr_current = broadcast(update_potential, h_out_cr_current, I_out_cr, [out_parameters], [g])
 
@@ -908,14 +908,14 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
         # optimised tau
 
         # update buffer
-        shift_first_dimension!(all_lambda_cro_buffer, 1) # move 1 back in time 
-        all_lambda_cro_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_cro_buffer[1, 2:end, :] .= all_lambda_cro_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_cro_buffer, 1) # move 1 back in time 
+        lambda_cro_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_cro_buffer[1, 2:end, :] .= lambda_cro_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers            
             if step > g.delay_steps
-                I_in_cro = J * F[l, :, :]' * all_lambda_cro_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_in_cro = J * F[l, :, :]' * lambda_cro_buffer[end, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_in_cro .= 0
             end
@@ -923,11 +923,11 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
             h_cro_current[l, :] = broadcast(update_potential_cr, h_cro_current[l, :], I_in_cro, [tau], all_parameters[l, :], [g])
             @views gain_approx!(cro_current[l, :], h_cro_current[l, :], lerps[l, :]) # must use views!
 
-            all_lambda_cro_current[l+1, :] = G[l, :, :] * cro_current[l, :] / N
+            lambda_cro_current[l+1, :] = G[l, :, :] * cro_current[l, :] / N
         end
 
         if step > g.delay_steps
-            I_out_cro = J * all_lambda_cro_buffer[end, end, :] * sqrt(P) # factoro sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_cro = J * lambda_cro_buffer[end, end, :] * sqrt(P) # factoro sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_cro_current = broadcast(update_potential_cr, h_out_cro_current, I_out_cro, [tau], [out_parameters], [g])
 
@@ -935,16 +935,16 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
         # LN Cascade update #
         
         # update buffer
-        shift_first_dimension!(all_lambda_ln_buffer, 1) # move 1 back in time 
-        all_lambda_ln_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
-        all_lambda_ln_buffer[1, 2:end, :] .= all_lambda_ln_current[2:end, :] # all other layers
+        shift_first_dimension!(lambda_ln_buffer, 1) # move 1 back in time 
+        lambda_ln_buffer[1, 1, :] .= lambda_in[step-1, :] / J # = λ_0/J = external input
+        lambda_ln_buffer[1, 2:end, :] .= lambda_ln_current[2:end, :] # all other layers
 
         # update neurons
         for l in 1:n_layers
-            I_hist = J * all_lambda_ln_buffer[g.delay_steps:end, l, :] * F[l, :, :] # shape (lr_length, N) with [step-1:end]=0 (initialisation!)
+            I_hist = J * lambda_ln_buffer[g.delay_steps:end, l, :] * F[l, :, :] # shape (lr_length, N) with [step-1:end]=0 (initialisation!)
                        
             if step > g.delay_steps
-                I_ref_ln = J * F[l, :, :]' * all_lambda_ln_buffer[g.delay_steps, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
+                I_ref_ln = J * F[l, :, :]' * lambda_ln_buffer[g.delay_steps, l, :] # λ_1 is input layer; buffer[end] = h[step-g.delay_steps]
             else
                 I_ref_ln .= 0
             end
@@ -955,11 +955,11 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
             end
 
             h_ref_current[l, :] = broadcast(update_potential, h_ref_current[l, :], I_ref_ln, all_parameters[l, :], [g])
-            all_lambda_ln_current[l+1, :] = G[l, :, :] * ln_current[l, :] / N
+            lambda_ln_current[l+1, :] = G[l, :, :] * ln_current[l, :] / N
         end
 
         if step > g.delay_steps
-            I_out_ln = J * all_lambda_ln_buffer[g.delay_steps, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+            I_out_ln = J * lambda_ln_buffer[g.delay_steps, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
         end
         h_out_ln_current = broadcast(update_potential, h_out_ln_current, I_out_ln, [out_parameters], [g])
 

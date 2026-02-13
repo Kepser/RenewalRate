@@ -1,8 +1,8 @@
+using RenewalRate
 import Random
 using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
 
-using RenewalRate
 
 ########################
 # ONLINE CANNOT BE USED FOR MULTIPLE TRIALS, ONLY MULTIPLE SAMPLES
@@ -22,8 +22,6 @@ end
 
 function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int; g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, show_progress=false, POD_ID::Int=1, use_checkpoints::Bool=false)
     # n_samples is the number of different connectivities (and external inputs) that get sampled.
-    # For each sample, the spiking network is run n_trials times, both to get an accurate
-    # measurement of the NMSE and R2 as well as to compare the rate networks to the mean spiking
 
     @warn timestamp("Checkpoints currently not implemented yet!")
 
@@ -55,7 +53,7 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int; g::glo
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params_SRM0(N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
+        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
         
         MSE_total_gr, MSE_total_out_gr, MSE_total_cr, MSE_total_out_cr, MSE_total_cro, MSE_total_out_cro, MSE_total_ln, MSE_total_out_ln, FRs, FRgr, FRcr, FRcro, FRln, normalisation_consts, normalisation_consts_out = run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params, seed=trial_seed, show_progress=show_rate_progress, tau=6.0, linearisation_fraction=1.4)
 

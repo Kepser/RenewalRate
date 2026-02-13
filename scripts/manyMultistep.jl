@@ -1,8 +1,8 @@
+using RenewalRate
 import Random
 using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
 
-using RenewalRate
 
 function NMSE_stats(h_A, h_B)
     # Calculates NMSE for all neurons across first dimension, and returns mean and
@@ -71,7 +71,7 @@ function run_many_multistep(N::Int, P::Int, n_layers::Int, n_samples::Int, n_tri
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_multistep_input(P, g, onset_time=10.0, step_duration=50.0, seed=join([worker_string, sample_string]))
-        network_params = generate_ff_params_SRM0(N, P, n_layers, external_input, α=10, J=1.08, g=g, seed=join([worker_string, sample_string]))
+        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=10, J=1.08, g=g, seed=join([worker_string, sample_string]))
         
         @debug timestamp("Running rate models...")
         h_gr, h_out_gr, _, _ = run_history_dependent_rate(network_params, show_progress=show_rate_progress) # most computationally expensive model first

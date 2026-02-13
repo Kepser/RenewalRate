@@ -1,6 +1,6 @@
-# using Pkg
-# Pkg.activate("/mnt/lcncluster/smeets/renewalrate")
-# Pkg.instantiate()
+using Pkg
+Pkg.activate(@__DIR__)
+Pkg.instantiate()
 
 using StatsBase: mean, std, var # for mean, var, ...
 import Random # to set the random seed
@@ -27,21 +27,10 @@ g = global_parameters(
 )
 t_array = g.dt*range(0, g.n_steps)
 
-#############################################################
-# Naming conventions:                                       #
-#                                                           #
-#  s - Spiking network                                      #
-# ms - Trial averaged spiking network (over n_trials)       #
-# cr - Conventional rate network (stationary gain function) #
-# gr - Generalised rate network                             #
-# ln - Linear Nonlinear Cascade network                     #
-#############################################################
-
-
 println("Generating parameters for P=$P, N=$N...")
 # With tau_eta = 20ms J needs to be increased to prevent loss of signal!
 external_input = generate_gaussian_input(P, g, seed=1)
-network_params = generate_ff_params_SRM0(N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=1)
+network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=1)
 
 println("Running networks...")
 h_ln, h_out_ln, rate_ln, all_lambda_ln = run_cascade_rate(network_params, show_progress=true, linearisation_fraction=-0.1)

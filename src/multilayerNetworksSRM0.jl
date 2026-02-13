@@ -1,83 +1,11 @@
-# Relies on FunctionsSRM0.jl
-
-######################
-# Network parameters #
-######################
-
-struct ff_params_SRM0
-    F::Array{Float64} # incoming weights, n_layers x P x N
-    G::Array{Float64} # outgoing weights, n_layers x P x N
-    J::Float64 # weight scaling
-    lambda_in::Array{Float64} # n_steps+1 x P
-    
-    hidden_parameters::Array{SRM0_parameters} # n_layers x N
-    out_parameters::AbstractParameters
-    g::global_parameters
-
-    # inferred parameters
-    N::Int # number of neurons per layer (N_out = P)
-    P::Int # number of patterns
-    n_layers::Int # number of hidden layers
-    
-
-    # Array assertions and size inference
-    function ff_params_SRM0(F, G, J, lambda_in, hidden_parameters, out_parameters, g)
-        size(F) == size(G) || throw(ArgumentError("F and G must have the same size!"))
-        ndims(F) == 3 || throw(ArgumentError("F and G must be 3D arrays of size (n_layers, P, N)!"))
-        n_layers, P, N = size(F)
-
-        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must have size (n_layers, N)!"))
-        (size(lambda_in) == (g.n_steps+1, P)) || throw(ArgumentError("lambda_in must have size (n_steps+1, P)!"))
-
-        return new(F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers)
-    end
-end
-
-function generate_ff_params_SRM0(N::Int, P::Int, n_layers::Int, lambda_in::AbstractArray; homogeneous_parameters=nothing, hidden_parameters=nothing, α::Number=1, J::Number=1, g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, seed=nothing)
-    if seed !== nothing
-        Random.seed!(seed) # Set seed if specified
-    end
-    
-    out_parameters = SRM0_parameters(u_rest=0.0)
-    if isnothing(hidden_parameters)
-        if !isnothing(homogeneous_parameters)
-            isa(homogeneous_parameters, SRM0_parameters) || throw(ArgumentError("homogeneous_parameters must be of type SRM0_parameters!"))
-            hidden_parameters = fill(homogeneous_parameters, (n_layers, N))
-        else
-            hidden_parameters = Array{SRM0_parameters}(undef, n_layers, N)
-
-            # Define distributions to sample parameters from
-            abs_dist = Truncated(Normal(5, 1), 3, 10)
-            u_rest_dist = Truncated(Normal(10, 3), 0, 15)
-            delta_dist = Truncated(Normal(4, 0.75), 0.75, 5)
-            theta_dist = Truncated(Normal(22, 1), 20, 30)
-            rho_0_dist = Truncated(Normal(1, 0.25), 0.5, 1.5)
-
-            for l in 1:n_layers
-                for i in 1:N
-                    hidden_parameters[l, i] = SRM0_parameters(abs = rand(abs_dist), u_rest = rand(u_rest_dist), delta = rand(delta_dist),
-                                                            theta = rand(theta_dist), rho_0 = rand(rho_0_dist), tau_eta = 20.0, s_max = 80.0)
-                end
-            end
-        end
-    else
-        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must be of size (n_layers, N)!"))
-        isa(hidden_parameters[1], SRM0_parameters) || throw(ArgumentError("hidden_parameters must have entries of type SRM0_parameters!"))
-    end
-
-    F, G = generate_connectivity(P, hidden_parameters, α=α, g=g, seed=seed)
-    lambda_in_scaled = α * copy(lambda_in)
-
-    return ff_params_SRM0(F, G, J, lambda_in_scaled, hidden_parameters, out_parameters, g)
-end
-
+# Relies on functionsSRM0.jl and multilayerNetworks.jl
 
 ###################
 # Spiking network #
 ###################
 
-function run_spiking(network_params::ff_params_SRM0; seed=nothing, show_progress::Bool=false)
-    if seed !== nothing
+function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -146,7 +74,7 @@ end
 
 # NOTE: right now this takes twice as long as old implementation as rho is calculated both
 # using h[step] as well as h[step-1]. This may be able to be optimised?
-function run_history_dependent_rate(network_params::ff_params_SRM0; show_progress::Bool=false)
+function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progress::Bool=false)
     # Unpack variables
     @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
@@ -244,7 +172,7 @@ end
 # Ordinary Rate #
 #################
 
-function run_ordinary_rate(network_params::ff_params_SRM0; show_progress::Bool=false, tau::Number=10.0)
+function run_ordinary_rate(network_params::ff_params{SRM0}; show_progress::Bool=false, tau::Number=10.0)
     # Unpack variables
     @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
@@ -314,7 +242,7 @@ function run_ordinary_rate(network_params::ff_params_SRM0; show_progress::Bool=f
     return h_free_r, h_out_r, rate, all_lambda_r
 end
 
-function run_ordinary_rate_cascade(network_params::ff_params_SRM0; show_progress::Bool=false, tau::Number=10.0, kernel_duration::Float64=100.0)
+function run_ordinary_rate_cascade(network_params::ff_params{SRM0}; show_progress::Bool=false, tau::Number=10.0, kernel_duration::Float64=100.0)
     # Run ordinary rate network using linear kernels instead of differential eqs. for input potential 
 
     # Generate global kernel
@@ -410,7 +338,7 @@ function fit_linear_kernels(I_in::AbstractArray, h_target::AbstractArray, g::glo
     end
 end
 
-function fit_and_run_optimized_rate(network_params::ff_params_SRM0; show_progress::Bool=false, seed_train::Union{Int,String}="train",
+function fit_and_run_optimized_rate(network_params::ff_params{SRM0}; show_progress::Bool=false, seed_train::Union{Int,String}="train",
                                     T_train::Float64=5000.0, fitkwargs...)
     # Fit the kernels of a linear-nonlinear cascade model by setting the target rate to that generated by HDR.
     # Using the inverse of the gain function to define a target input potential makes this a linear problem.
@@ -430,7 +358,7 @@ function fit_and_run_optimized_rate(network_params::ff_params_SRM0; show_progres
     )
     external_input_train = generate_gaussian_input(P, g_train, seed=seed_train)
     lambda_in_train = 30 * external_input_train # multiply by α explicitly. α=30 for Gaussian input
-    network_params_train = ff_params_SRM0(F, G, J, lambda_in_train, hidden_parameters, out_parameters, g_train) 
+    network_params_train = ff_params{SRM0_parameters}(F, G, J, lambda_in_train, hidden_parameters, out_parameters, g_train) 
     ## simulate the history_dependent rate model to get all_lambda_hdr and rate_hdr
     _, _, rate_hdr, all_lambda_hdr = run_history_dependent_rate(network_params_train, show_progress=show_progress)
     ## Calculate I_in_all (X) and h_target (y)
@@ -451,7 +379,7 @@ end
 # Linear Nonlinear Cascade #
 ############################
 
-function run_cascade_rate(network_params::ff_params_SRM0; show_progress::Bool=false, linearisation_fraction::Number=1.0, kernel_duration::Float64=100.0)
+function run_cascade_rate(network_params::ff_params{SRM0}; show_progress::Bool=false, linearisation_fraction::Number=1.0, kernel_duration::Float64=100.0)
     # Cascade model where the kernel is based on the linear response of neurons.
     # The neuron-specific linearisation point is set as h0 = u_rest + linearisation_fraction*(theta - u_rest)
 
@@ -487,7 +415,7 @@ function run_cascade_rate(network_params::ff_params_SRM0; show_progress::Bool=fa
     return run_cascade_rate(network_params, all_G_est, show_progress=show_progress)
 end
 
-function run_cascade_rate(network_params::ff_params_SRM0, linear_kernels::AbstractArray; show_progress::Bool=false)
+function run_cascade_rate(network_params::ff_params{SRM0}, linear_kernels::AbstractArray; show_progress::Bool=false)
     # Cascade model based on predefined kernels
 
     # Unpack variables

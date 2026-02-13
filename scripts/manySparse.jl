@@ -46,7 +46,7 @@ function run_many_sparse(N::Int, P::Int, K::Int, n_layers::Int, n_samples::Int; 
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params_SRM0_sparse(N, P, K, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
+        network_params = generate_ff_params_sparse(SRM0, N, P, K, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
 
         h_gr, h_out_gr, rate_gr = run_history_dependent_rate(network_params, show_progress=show_rate_progress) # most computationally expensive model first
         h_s, h_out_s, did_spike = run_spiking(network_params, seed=trial_seed, show_progress=show_spike_progress)

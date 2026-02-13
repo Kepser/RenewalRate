@@ -51,7 +51,7 @@ function generate_patterns(P, N, M)
 end
 
 function generate_connectivity(P::Int, hidden_parameters::AbstractArray{<:AbstractParameters}; α::Number=1, g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, seed=nothing)
-    if seed !== nothing # reset seed such that first layer embedding is independent of N for same seed
+    if !isnothing(seed) # reset seed such that first layer embedding is independent of N for same seed
         Random.seed!(seed)
     end
 

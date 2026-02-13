@@ -1,4 +1,4 @@
-# Relies on Functions.jl
+# Relies on functions.jl
 
 using StatsBase # for weighted sampling, mean, variance, ...
 import Random # to set the random seed and shuffle arrays
@@ -36,6 +36,7 @@ end
 # Allow broadcasting over this struct as if it were a scalar (automatically handles single instance vs array of instance)
 Base.broadcastable(x::SRM0_parameters) = Ref(x)
 const DEFAULT_SRM0_PARAMETERS = SRM0_parameters()
+const SRM0 = SRM0_parameters # alias
 
 ##########################################################################################
 # Functions are defined for scalars, and are broadcast for arrays depending on the input #
@@ -68,7 +69,7 @@ end
 function f(u::Number, p::SRM0_parameters)
     # Escape function
     arg = (u - p.theta)/p.delta
-    arg = min(arg, 5) # such that arg <= 5
+    arg = min(arg, 5.0) # such that arg <= 5
     return p.rho_0*exp(arg) # in kHz
 end
 # broadcasting
@@ -165,11 +166,11 @@ function initialise_Q(h0::AbstractArray, r0::AbstractArray, buffer_size::Int, p:
 end
 
 
-function update_potential(h_prev, I_in, p::SRM0_parameters, g::global_parameters)
+function update_potential(h_prev::Number, I_in::Number, p::SRM0_parameters, g::global_parameters)
     # Differential equation for tau=p.tau_mem
     return h_prev + g.dt/p.tau_mem * (p.u_rest - h_prev + I_in)
 end
-function update_potential(h_prev, I_in, tau::Number, p::SRM0_parameters, g::global_parameters)
+function update_potential(h_prev::Number, I_in::Number, tau::Number, p::SRM0_parameters, g::global_parameters)
     # Differential equation for arbitrary tau
     return h_prev + g.dt/tau * (p.u_rest - h_prev + I_in)
 end
@@ -200,8 +201,8 @@ function estimate_linear_response(I0::Number, dI::Number, p::SRM0_parameters, g:
         I_in = step > g.delay_steps ? I[step-g.delay_steps] : (I0 - p.u_rest)
         h_free[step] = update_potential(h_free[step-1], I_in, p, g)
 
-        # Step 2: Update Q distribution (see notes below)
-        Q = circshift(Q, (1)) # move 1 back in time 
+        # Step 2: Update Q distribution
+        shift_first_dimension!(Q, 1) # move Q buffer back one in time
         Q[1] = r[step-1] # k=0 gives activity itself, no dt!
         
         exps_inst = exp(-f(h_free[step], p)*g.dt)

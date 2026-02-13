@@ -37,7 +37,7 @@ function run_many_refr(N::Int, P::Int, n_layers::Int, n_samples::Int; g::global_
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params_SRM0(N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
+        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
         
         NMSE_all_gr, NMSE_all_out_gr, NMSE_all_cr, NMSE_all_out_cr, NMSE_all_cro, NMSE_all_out_cro = run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_params, seed=trial_seed, show_progress=show_rate_progress, tau=7.0)
 

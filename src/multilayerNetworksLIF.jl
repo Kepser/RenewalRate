@@ -1,92 +1,11 @@
-# Relies on FunctionsLIF.jl
-
-######################
-# Network parameters #
-######################
-
-struct ff_params_LIF
-    F::Array{Float64} # incoming weights, n_layers x P x N
-    G::Array{Float64} # outgoing weights, n_layers x P x N
-    J::Float64 # weight scaling
-    lambda_in::Array{Float64} # n_steps+1 x P
-    
-    hidden_parameters::Array{<:AbstractLIF} # n_layers x N
-    out_parameters::AbstractParameters
-    g::global_parameters
-
-    # inferred parameters
-    N::Int # number of neurons per layer (N_out = P)
-    P::Int # number of patterns
-    n_layers::Int # number of hidden layers
-    
-
-    # Array assertions and size inference
-    function ff_params_LIF(F, G, J, lambda_in, hidden_parameters, out_parameters, g)
-        size(F) == size(G) || throw(ArgumentError("F and G must have the same size!"))
-        n_layers, P, N = size(F)
-
-        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must have size (n_layers, N)!"))
-        (size(lambda_in) == (g.n_steps+1, P)) || throw(ArgumentError("lambda_in must have size (n_steps+1, P)!"))
-
-        return new(F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers)
-    end
-end
-
-function generate_ff_params_LIF(N::Int, P::Int, n_layers::Int, lambda_in::AbstractArray{<:Number}; homogeneous_parameters=nothing, hidden_parameters=nothing, α::Number=1, J::Number=1, g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, discrete=false, seed=nothing)
-    if seed !== nothing
-        Random.seed!(seed) # Set seed if specified
-    end
-
-    T = discrete ? LIF_parameters_discrete : LIF_parameters
-    out_parameters = T(u_rest=0.0)
-
-    if isnothing(hidden_parameters)
-        if !isnothing(homogeneous_parameters)
-            # Executes when homogeneous_parameters is given but not hidden_parameters
-            isa(homogeneous_parameters, AbstractLIF) || throw(ArgumentError("homogeneous_parameters must be of type LIF_parameters or LIF_parameters_discrete"))
-            hidden_parameters = fill(homogeneous_parameters, (n_layers, N))
-        else
-            # Generate neuron parameters when none are given
-            hidden_parameters = Array{T}(undef, n_layers, N)
-
-            # Define distributions to sample parameters from
-            abs_dist = Truncated(Normal(5, 1), 3, 10)
-            u_rest_dist = Truncated(Normal(10, 3), 0, 15)
-            u_reset_dist = Truncated(Normal(-2, 3), -10, 0)
-            delta_dist = Truncated(Normal(4, 0.75), 0.75, 5)
-            theta_dist = Truncated(Normal(22, 1), 20, 30)
-            rho_0_dist = Truncated(Normal(1, 0.25), 0.5, 1.5)
-
-            for l in 1:n_layers
-                for i in 1:N
-                    if discrete
-                        hidden_parameters[l, i] = LIF_parameters_discrete(k_abs = round(Int, rand(abs_dist) / g.dt), u_rest = rand(u_rest_dist), u_reset = rand(u_reset_dist), delta = rand(delta_dist),
-                                                            theta = rand(theta_dist), rho_0 = rand(rho_0_dist), k_max = round(Int, 40.0 / g.dt))
-                    else
-                        hidden_parameters[l, i] = LIF_parameters(abs = rand(abs_dist), u_rest = rand(u_rest_dist), u_reset = rand(u_reset_dist), delta = rand(delta_dist),
-                                                            theta = rand(theta_dist), rho_0 = rand(rho_0_dist), s_max = 40.0)
-                    end
-                end
-            end
-        end
-    else
-        # hidden_parameters is given; homogeneous_parameters is ignored
-        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must be of size (n_layers, N)!"))
-        isa(hidden_parameters[1], AbstractLIF) || throw(ArgumentError("hidden_parameters must have entries of type LIF_parameters_discrete"))
-    end
-
-    F, G = generate_connectivity(P, hidden_parameters, α=α, g=g, seed=seed)
-    lambda_in_scaled = α * copy(lambda_in)
-
-    return ff_params_LIF(F, G, J, lambda_in_scaled, hidden_parameters, out_parameters, g)
-end
+# Relies on functionsLIF.jl and multilayerNetworks.jl
 
 ###########
 # Spiking #
 ###########
 
-function run_spiking(network_params::ff_params_LIF; seed=nothing, show_progress::Bool=false)
-    if seed !== nothing
+function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -164,10 +83,10 @@ function run_spiking(network_params::ff_params_LIF; seed=nothing, show_progress:
     return h, h_out, did_spike, all_lambda
 end
 
-function run_spiking_alt(network_params::ff_params_LIF; seed=nothing, show_progress::Bool=false)
+function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing, show_progress::Bool=false)
     # More traditional LIF implementation with actual reset.
     # Becomes identical to original run_spiking in limit s_max ⟶ ∞ and Δt ⟶ 0
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -241,7 +160,7 @@ function run_spiking_alt(network_params::ff_params_LIF; seed=nothing, show_progr
     return u_LIF, h_out, did_spike, all_lambda
 end
 
-function run_history_dependent_rate(network_params::ff_params_LIF; show_progress::Bool=false)
+function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; show_progress::Bool=false)
     # Unpack variables
     F = network_params.F
     G = network_params.G
@@ -345,7 +264,7 @@ function run_history_dependent_rate(network_params::ff_params_LIF; show_progress
 end
 
 
-function run_ordinary_rate(network_params::ff_params_LIF; show_progress::Bool=false, tau::Number=10.0)
+function run_ordinary_rate(network_params::ff_params{<:AbstractLIF}; show_progress::Bool=false, tau::Number=10.0)
     # Unpack variables
     F = network_params.F
     G = network_params.G
@@ -422,7 +341,7 @@ function run_ordinary_rate(network_params::ff_params_LIF; show_progress::Bool=fa
     return h_free_r, h_out_r, rate, all_lambda_r
 end
 
-function run_cascade_rate(network_params::ff_params_LIF; show_progress::Bool=false, linearisation_fraction::Number=1.0) # linearised around neurons thresholds
+function run_cascade_rate(network_params::ff_params{<:AbstractLIF}; show_progress::Bool=false, linearisation_fraction::Number=1.0) # linearised around neurons thresholds
     # Unpack variables
     F = network_params.F
     G = network_params.G

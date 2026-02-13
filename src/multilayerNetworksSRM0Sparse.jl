@@ -1,17 +1,17 @@
-# Relies on FunctionsSRM0.jl
+# Relies on functionsSRM0.jl
 
 ######################
 # Network parameters #
 ######################
 
-struct ff_params_SRM0_sparse
-    W_in::AbstractArray{Float64} # incoming weights, N x P
-    W::AbstractArray{Float64} # layer-to-layer weights, n_layers-1 x N x N
-    W_out::AbstractArray{Float64} # outgoing weights, P x N
-    lambda_in::AbstractArray{Float64} # n_steps+1 x P
+struct ff_params_sparse{T<:AbstractParameters}
+    W_in::Array{Float64, 2} # incoming weights, N x P
+    W::Array{Float64, 3} # layer-to-layer weights, n_layers-1 x N x N
+    W_out::Array{Float64, 2} # outgoing weights, P x N
+    lambda_in::Array{Float64, 2} # n_steps+1 x P
     
-    hidden_parameters::AbstractArray{SRM0_parameters} # n_layers x N
-    out_parameters::SRM0_parameters
+    hidden_parameters::Array{T, 2} # n_layers x N
+    out_parameters::T
     g::global_parameters
 
     # inferred parameters
@@ -20,67 +20,44 @@ struct ff_params_SRM0_sparse
     n_layers::Int # number of hidden layers
 
     # Array assertions and size inference
-    function ff_params_SRM0_sparse(W_in::AbstractArray, W::AbstractArray, W_out::AbstractArray,
-                              lambda_in::AbstractArray, hidden_parameters::AbstractArray{SRM0_parameters},
-                              out_parameters::SRM0_parameters, g::global_parameters)
-        (ndims(W) == 3 && size(W, 2) == size(W, 3)) || throw(ArgumentError("W must be a 3D array of size (n_layers-1, N, N)!"))
+    function ff_params_sparse{T}(W_in::AbstractArray{<:Number, 2}, W::AbstractArray{<:Number, 3}, W_out::AbstractArray{<:Number, 2},
+                              lambda_in::AbstractArray{<:Number, 2}, hidden_parameters::AbstractArray{T, 2},
+                              out_parameters::T, g::global_parameters) where T<:AbstractParameters
+        (size(W, 2) == size(W, 3)) || throw(ArgumentError("W must be of size (n_layers-1, N, N). Found $(size(W))."))
         n_layers, N, _ = size(W)
         n_layers += 1
-        (ndims(W_in) == 2 && reverse(size(W_in)) == size(W_out) && size(W_in, 1) == N) || throw(ArgumentError("W_in and W_out must be 2D arrays of sizes (P, N) and (N, P), respectively!"))
+        (reverse(size(W_in)) == size(W_out) && size(W_in, 1) == N) || throw(ArgumentError("W_in and W_out must be of sizes (P, N) and (N, P), respectively. Found W_in=$(size(W_in)), W_out=$(size(W_out))."))
         _, P = size(W_in)
 
-        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must have size (n_layers, N)!"))
-        (size(lambda_in) == (g.n_steps+1, P)) || throw(ArgumentError("lambda_in must have size (n_steps+1, P)!"))
+        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must have size (n_layers, N). Found $(size(hidden_parameters))."))
+        (size(lambda_in) == (g.n_steps+1, P)) || throw(ArgumentError("lambda_in must have size (n_steps+1, P). Found $(size(lambda_in))."))
 
         return new(W_in, W, W_out, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers)
     end
 end
 
-function generate_ff_params_SRM0_sparse(N::Int, P::Int, K::Int, n_layers::Int, lambda_in::AbstractArray; homogeneous_parameters=nothing, hidden_parameters=nothing, α::Number=1, J::Number=1, g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, seed=nothing)
+function generate_ff_params_sparse(::Type{SRM0}, N::Int, P::Int, K::Int, n_layers::Int, lambda_in::AbstractArray;
+                                        seed::Union{Nothing, Integer, AbstractString}=nothing,
+                                        ff_params_kwargs...)
     K ≤ N || throw(ArgumentError("K cannot be larger than N!"))
-    if seed !== nothing
-        Random.seed!(seed) # Set seed if specified
-    end
+    
+    # Generate neuron parameters and full connectivity
+    params_full = generate_ff_params(SRM0, N, P, n_layers, lambda_in; seed=seed, ff_params_kwargs...)
+    @unpack F, G, J = params_full
 
-    out_parameters = SRM0_parameters(u_rest=0.0)
-    if isnothing(hidden_parameters)
-        if !isnothing(homogeneous_parameters)
-            isa(homogeneous_parameters, SRM0_parameters) || throw(ArgumentError("homogeneous_parameters must be of type SRM0_parameters!"))
-            hidden_parameters = fill(homogeneous_parameters, (n_layers, N))
-        else
-            hidden_parameters = Array{SRM0_parameters}(undef, n_layers, N)
+    # Set seed if specified
+    !isnothing(seed) && Random.seed!(seed)
 
-            # Define distributions to sample parameters from
-            abs_dist = Truncated(Normal(5, 1), 3, 10)
-            u_rest_dist = Truncated(Normal(10, 3), 0, 15)
-            delta_dist = Truncated(Normal(4, 0.75), 0.75, 5)
-            theta_dist = Truncated(Normal(22, 1), 20, 30)
-            rho_0_dist = Truncated(Normal(1, 0.25), 0.5, 1.5)
-
-            for l in 1:n_layers
-                for i in 1:N
-                    hidden_parameters[l, i] = SRM0_parameters(abs = rand(abs_dist), u_rest = rand(u_rest_dist), delta = rand(delta_dist),
-                                                            theta = rand(theta_dist), rho_0 = rand(rho_0_dist), tau_eta = 20.0, s_max = 80.0)
-                end
-            end
-        end
-    else
-        size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must be of size (n_layers, N)!"))
-        isa(hidden_parameters[1], SRM0_parameters) || throw(ArgumentError("hidden_parameters must have entries of type SRM0_parameters!"))
-    end
-
-    F, G = generate_connectivity(P, hidden_parameters, α=α, g=g, seed=seed)
-
-    # Generate weight matrices from 
+    # Create full matrix from low-rank parts 
     W_in = copy(F[1, :, :]')
     W_out = G[end, :, :] .* (J * sqrt(P) / K) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
     W = Array{Float64}(undef, n_layers-1, N, N)
 
+    # Sparsify by dropping exactly N-K incoming connections per neuron 
     all_indices = collect(1:N)
     for layer in 1:n_layers-1
         W[layer, :, :] = J * F[layer+1, :, :]' * G[layer, :, :] / K # Include scaling of J explicitly. Normalised by K, not N!
         
-        # sparsify such that number of inputs per neuron = K
         for i in 1:N
             dropped_connections = sample(all_indices, max(0, N-K), replace=false)
             W[layer, i, dropped_connections] .= 0
@@ -92,9 +69,7 @@ function generate_ff_params_SRM0_sparse(N::Int, P::Int, K::Int, n_layers::Int, l
         W_out[m, dropped_connections] .= 0
     end
 
-    lambda_in_scaled = α * copy(lambda_in)
-
-    return ff_params_SRM0_sparse(W_in, W, W_out, lambda_in_scaled, hidden_parameters, out_parameters, g)
+    return ff_params_sparse{SRM0}(W_in, W, W_out, params_full.lambda_in, params_full.hidden_parameters, params_full.out_parameters, params_full.g)
 end
 
 
@@ -102,8 +77,8 @@ end
 # Spiking network #
 ###################
 
-function run_spiking(network_params::ff_params_SRM0_sparse; seed=nothing, show_progress::Bool=false)
-    if seed !== nothing
+function run_spiking(network_params::ff_params_sparse{SRM0}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -175,7 +150,7 @@ end
 
 # NOTE: right now this takes twice as long as old implementation as rho is calculated both
 # using h[step] as well as h[step-1]. This should be able to be optimised.
-function run_history_dependent_rate(network_params::ff_params_SRM0_sparse; show_progress::Bool=false) # fixed version
+function run_history_dependent_rate(network_params::ff_params_sparse{SRM0}; show_progress::Bool=false) # fixed version
     # Unpack variables
     W_in = network_params.W_in
     W = network_params.W

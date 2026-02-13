@@ -1,25 +1,11 @@
-# Relies on FunctionsSRM0.jl
-
-struct sn_params_SRM0
-    I_ext::Array{Float64} # n_steps+1
-    parameters::SRM0_parameters
-    g::global_parameters    
-    N::Int
-
-    # Array assertions
-    function sn_params_SRM0(I_ext::Array{Float64}, parameters::SRM0_parameters, g::global_parameters; N::Int=1)
-        (size(I_ext) == (g.n_steps+1,)) || throw(ArgumentError("I_ext must have size (n_steps+1,)!"))
-
-        return new(I_ext, parameters, g, N)
-    end
-end
+# Relies on singleNeuronSimulations.jl
 
 ###################
 # Spiking network #
 ###################
 
-function run_single_spiking(simulation_params::sn_params_SRM0; seed=nothing, show_progress::Bool=false)
-    if seed !== nothing
+function run_single_spiking(simulation_params::sn_params{SRM0}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -58,7 +44,7 @@ end
 # Generalised Rate #
 ####################
 
-function run_single_history_dependent_rate(simulation_params::sn_params_SRM0; show_progress::Bool=false)
+function run_single_history_dependent_rate(simulation_params::sn_params{SRM0}; show_progress::Bool=false)
     # Unpack variables
     I_ext = simulation_params.I_ext
     parameters = simulation_params.parameters
@@ -125,7 +111,7 @@ end
 # Conventional Rate #
 #####################
 
-function run_single_ordinary_rate(simulation_params::sn_params_SRM0; show_progress::Bool=false)
+function run_single_ordinary_rate(simulation_params::sn_params{SRM0}; show_progress::Bool=false)
     # Unpack variables
     I_ext = simulation_params.I_ext
     parameters = simulation_params.parameters
@@ -159,7 +145,7 @@ end
 # Linear Nonlinear Cascade #
 ############################
 
-function run_single_cascade_rate(simulation_params::sn_params_SRM0; show_progress::Bool=false, linearisation_fraction::Number=1.0)
+function run_single_cascade_rate(simulation_params::sn_params{SRM0}; show_progress::Bool=false, linearisation_fraction::Number=1.0)
     # Warning: Does not reconstruct h from input!
     # Unpack variables
     I_ext = simulation_params.I_ext
@@ -258,7 +244,7 @@ function estimate_linear_response_h(I0::Number, dI::Number, p::SRM0_parameters, 
     return G_est
 end
 
-function run_single_cascade_rate(simulation_params::sn_params_SRM0, linear_kernel::AbstractArray; show_progress::Bool=false)
+function run_single_cascade_rate(simulation_params::sn_params{SRM0}, linear_kernel::AbstractArray; show_progress::Bool=false)
     # Warning: Does not reconstruct h from input!
     # Unpack variables
     I_ext = simulation_params.I_ext

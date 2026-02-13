@@ -34,8 +34,11 @@ export
     generate_fourier_input,
 
     ## Neuron functions
+    SRM0,
     SRM0_parameters,
+    LIF,
     LIF_parameters,
+    LIF_discrete,
     LIF_parameters_discrete,
     DEFAULT_SRM0_PARAMETERS,
     DEFAULT_LIF_PARAMETERS,
@@ -50,8 +53,7 @@ export
     # estimate_linear_response,
 
     ## Single neuron simulations
-    sn_params_SRM0,
-    sn_params_LIF,
+    sn_params,
     run_single_spiking,     # input potential + refractory kernel implementation
     run_single_spiking_alt, # LIF only: conventional LIF reset implementation
     run_single_history_dependent_rate,
@@ -61,10 +63,8 @@ export
     run_single_cascade_rate,
 
     ## Standard multilayer networks
-    ff_params_SRM0,
-    ff_params_LIF,
-    generate_ff_params_SRM0,
-    generate_ff_params_LIF,
+    ff_params,
+    generate_ff_params,
     run_spiking,
     run_spiking_alt,         # LIF only: conventional LIF reset implementation
     run_history_dependent_rate,
@@ -73,8 +73,8 @@ export
     run_cascade_rate,
 
     ## Sparse multilayer networks
-    ff_params_SRM0_sparse,
-    generate_ff_params_SRM0_sparse,
+    ff_params_sparse,
+    generate_ff_params_sparse,
 
     ## Online multilayer networks
     generate_ff_params_SRM0_tau,
@@ -90,20 +90,24 @@ export
     # compose_Xy4ls
 ######
 
-# Common core functions
+# Core functions
 include("functions.jl")
+include("functionsSRM0.jl")
+include("functionsLIF.jl")
 include("input.jl")
 
-# SRM0
-include("functionsSRM0.jl")
+# Single neuron (homogeneous network)
+include("singleNeuronSimulations.jl")
 include("singleNeuronSimulationsSRM0.jl")
+include("singleNeuronSimulationsLIF.jl")
+
+# Multilayer feedforward networks
+include("multilayerNetworks.jl")
 include("multilayerNetworksSRM0.jl")
 include("multilayerNetworksSRM0Online.jl")
 include("multilayerNetworksSRM0Sparse.jl")
 
 # LIF
-include("functionsLIF.jl")
-include("singleNeuronSimulationsLIF.jl")
 include("multilayerNetworksLIF.jl")
 include("multilayerNetworksLIFOnline.jl")
 

@@ -75,7 +75,7 @@ n_P = length(P_array)
 
 g = global_parameters(
     dt = 1.0,   # ms
-    T = 1000.0,  # ms
+    T = 10000.0,  # ms
     delay = 1.0 # ms, should be at least max(dt) in simulation
 )
 

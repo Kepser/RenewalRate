@@ -1,8 +1,8 @@
-# Relies on FunctionsLIF.jl and multilayerNetworksLIF.jl
+# Relies on functionsLIF.jl and multilayerNetworksLIF.jl
 
-function run_spiking_vs_history_dependent_rate_online(network_params::ff_params_LIF; seed=nothing, show_progress::Bool=false)
+function run_spiking_vs_history_dependent_rate_online(network_params::ff_params{<:AbstractLIF}; seed=nothing, show_progress::Bool=false)
     # runs both the spiking network and the rate network simultaneously without storing trajectories
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
@@ -214,9 +214,9 @@ end
 # Spiking and HDR and OR and LNC #
 ##################################
 
-function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params::ff_params_LIF; seed=nothing, show_progress::Bool=false, tau::Number=10.0, linearisation_fraction::Number=1.0)
+function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params::ff_params{<:AbstractLIF}; seed=nothing, show_progress::Bool=false, tau::Number=10.0, linearisation_fraction::Number=1.0)
     # runs both the spiking network and the rate network simultaneously without storing trajectories
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables

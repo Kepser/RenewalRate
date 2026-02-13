@@ -37,7 +37,7 @@ function run_many_refractory(N::Int, P::Int, n_layers::Int, n_samples::Int, refr
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params_SRM0(N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
+        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
 
         scaled_parameters = similar(network_params.hidden_parameters)
         for I in CartesianIndices(size(scaled_parameters))

@@ -84,7 +84,7 @@ function main()
         @info timestamp("Generating parameters with dt=$dt")
         # With tau_eta = 20ms J needs to be increased to prevent loss of signal!
         external_input = generate_gaussian_input(P, g, seed=1)
-        network_params = generate_ff_params_SRM0(N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=1) # as input is already specified, neuron parameters and connectivity are the same for all dt
+        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=1) # as input is already specified, neuron parameters and connectivity are the same for all dt
 
         @info timestamp("Running networks...")
         h_gr, h_out_gr, rate_gr, _ = run_history_dependent_rate(network_params, show_progress=true)

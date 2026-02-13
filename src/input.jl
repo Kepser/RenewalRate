@@ -1,4 +1,4 @@
-# Relies on Functions.jl
+# Relies on functions.jl
 
 ####################
 # Input generation #
@@ -6,7 +6,7 @@
 
 function generate_gaussian_input(P::Int, g::global_parameters; seed=nothing)
     # Uncorrelated input
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
 
@@ -30,7 +30,7 @@ end
 
 function generate_1D_step_input(P::Int, g::global_parameters; onset_time::Number=0.0, step_duration::Number=1.0, seed=nothing)
     # Generate a step in one random direction 
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     
@@ -47,7 +47,7 @@ end
 
 function generate_multistep_input(P::Int, g::global_parameters;  onset_time::Number=0.0, step_duration::Number=1.0, seed=nothing)
     # A new direction input every x ms
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
 
@@ -70,7 +70,7 @@ end
 
 function generate_intermediate_step_to_gaussian_input(P::Int, g::global_parameters;  onset_time::Number=0.0, gaussian_time::Number=1.0, first_step_duration::Number=1.0, seed=nothing)
     # A new direction input every x ms
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
 
@@ -102,7 +102,7 @@ end
 
 function generate_multistep_to_gaussian_input(P::Int, g::global_parameters;  onset_time::Number=0.0, gaussian_time::Number=1.0, step_duration::Number=1.0, seed=nothing)
     # A new direction input every x ms
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
 
@@ -133,7 +133,7 @@ end
 function generate_1D_step_to_gaussian_input(P::Int, g::global_parameters, step_heights::AbstractArray; onset_time::Number=0.0, step_duration::Number=1.0, seed=nothing)
     # Steps with predefined step heights in one randomly selected direction.
     # After all steps have been performed, input becomes gaussian in that direction.
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
 
@@ -159,7 +159,7 @@ end
 
 function generate_fourier_input(P::Int, g::global_parameters; decay_rate::Number=1.0, seed=nothing)
     # Uncorrelated input
-    if seed !== nothing
+    if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
     
