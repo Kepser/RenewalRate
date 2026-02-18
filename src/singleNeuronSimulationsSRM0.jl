@@ -23,7 +23,7 @@ function run_single_spiking(simulation_params::sn_params{SRM0}; seed=nothing, sh
     did_spike[1, :] = (last_spikes_step .== 1)
     p_spikes = Array{Float64}(undef, N)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, N*g.n_steps*1e-7), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, N*g.n_steps*1e-7), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         I = (step > g.delay_steps) ? I_ext[step-g.delay_steps] : 0.0
         h_srm[step] = update_potential(h_srm[step-1], I, parameters, g)
@@ -65,7 +65,7 @@ function run_single_history_dependent_rate(simulation_params::sn_params{SRM0}; s
     r[1] = r_0
     eta_array_all = eta(age_array, parameters) # same shape as Q
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc="Hist.Dep:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc="Hist.Dep:", enabled=show_progress)
     for step in 2:g.n_steps+1
         # Step 1: Update potential
         I = (step > g.delay_steps) ? I_ext[step-g.delay_steps] : 0.0
@@ -127,7 +127,7 @@ function run_single_ordinary_rate(simulation_params::sn_params{SRM0}; show_progr
     rate = Array{Float64}(undef, g.n_steps+1)
     rate[1] = lerp(h_free[1])
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc="Ordinary:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc="Ordinary:", enabled=show_progress)
     for step in 2:g.n_steps+1
         I = (step > g.delay_steps) ? I_ext[step-g.delay_steps] : 0.0
         h_free[step] = update_potential(h_free[step-1], I, parameters, g)
@@ -177,7 +177,7 @@ function run_single_cascade_rate(simulation_params::sn_params{SRM0}; show_progre
     rate = Array{Float64}(undef, g.n_steps+1)
     rate[1] = lerp(h_k[1])
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Cascade:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Cascade:", enabled=show_progress)
     for step in 2:g.n_steps+1
         I_hist = I_ext[max(1, step-g.delay_steps+1-lr_length):step-g.delay_steps] # shape (step-g.delay_steps,) up to (lr_length,)
         h_k[step] = sum(I_hist .* G_est[max(1, lr_length-step+g.delay_steps+1):end]) # without resting potential!
@@ -265,7 +265,7 @@ function run_single_cascade_rate(simulation_params::sn_params{SRM0}, linear_kern
     rate = Array{Float64}(undef, g.n_steps+1)
     rate[1] = lerp(h_k[1])
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         I_hist = I_ext[max(1, step-g.delay_steps+1-lr_length):step-g.delay_steps] # shape (step-g.delay_steps,) up to (lr_length,)
         h_k[step] = sum(I_hist .* linear_kernel[max(1, lr_length-step+g.delay_steps+1):end]) # without resting potential!

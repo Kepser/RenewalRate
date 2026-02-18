@@ -88,22 +88,33 @@ function f!(output::AbstractArray, u::AbstractArray, p::AbstractArray{SRM0_param
 end
 
 
-
 function gain(h0::Number, p::SRM0_parameters, g::global_parameters)
-    # Gain function based on the proper discrete normalisation equation, derived from discrete spiking statistics
-    # buffer_size = k_max - 1
-    buffer_size = Int(p.s_max / g.dt) - 1
-    age_array = (1:buffer_size)*g.dt
-    all_rho = f(eta(age_array, p) .+ h0, p)
+    # Gain function based on the proper discrete normalisation equation, derived from discrete spiking statistics.
+    # Specifically, gain(h0) = 1/<ISI> where
+    # <ISI> = sum_{m=0}^{k_max-2} S(m)Δt + S(k_max-1)Δt / (1 - exp(-f(h0)Δt))
+    # and
+    # S(m) = exp[-sum_{m'=1}^m f(η(m'Δt) + h0)Δt] = exp[-integral(m)]
+    # where the tail term with k_max-1 comes from the finite refractory kernel (η(k_max Δt) = 0)
 
-    ints = zeros(Float64, length(age_array)+1) # padded with zero for m=0
-    ints[2:end] = cumsum(all_rho)*g.dt
+    # Get buffer size
+    buffer_size = Int(p.s_max / g.dt) - 1 # = k_max-1
 
-    S_stat = exp.(-ints) # stationary distribution for h=h0, from S(0) to S(k_max-1)
-    denominator = sum(S_stat[1:end-1])*g.dt + (S_stat[end] * g.dt) / (1 - exp(-f(h0, p)*g.dt))
-    activity = 1/denominator
+    # Compute sum, initialise at m=0
+    integral = 0.0 # integral(m)
+    sum_S = 1.0    # sum_S(m) = sum_{m=0}^k exp(-integral(m))
 
-    return activity # in kHz
+    for age in (1:buffer_size-1)*g.dt # k from 1 to k_max-2
+        rho = f(eta(age, p) + h0, p)
+        integral += rho * g.dt # adds term m'=m to integral
+
+        sum_S += exp(-integral) # adds term m=k to sum_S
+    end
+    # Compute tail term (=sum from k_max-1 to ∞)
+    integral += f(eta(buffer_size*g.dt, p) + h0, p)*g.dt
+    S_tail = exp(-integral) / (1 - exp(-f(h0, p) * g.dt))
+
+    denominator = g.dt*(sum_S + S_tail)
+    return 1 / denominator
 end
 # broadcasting
 function gain(h0::Number, p::AbstractArray{SRM0_parameters}, g::global_parameters)

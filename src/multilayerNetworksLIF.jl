@@ -9,16 +9,7 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
-    F = network_params.F
-    G = network_params.G
-    J = network_params.J
-    lambda_in = network_params.lambda_in
-    hidden_parameters = network_params.hidden_parameters
-    out_parameters = network_params.out_parameters
-    g = network_params.g
-    N = network_params.N
-    P = network_params.P
-    n_layers = network_params.n_layers
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
     is_discrete = isa(hidden_parameters[1], LIF_parameters_discrete)
     step_multiplier = is_discrete ? 1 : g.dt # either Int or Float64
@@ -37,13 +28,15 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
     last_spikes_step = reshape(generate_last_spikes(vcat(h[1, :, :]...), vcat(hidden_parameters...), g), size(h[1, :, :])) .+ 1 # from individual parameters
     # last_spikes_step = reshape(generate_last_spikes(h[1, 1, 1], N, hidden_parameters[1, 1], g), (1, N)) .+ 1 # all same parameters
     did_spike[1, :, :] = (last_spikes_step .== 1)
+    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l, :, :] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
+
     p_spikes = Array{Float64}(undef, N)
     I_in = zeros(N)
     I_out = zeros(P)
 
     h_hat = copy(h[1, :, :]) # h at time (t_spike + abs)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         for l in 1:n_layers
             I_in = zeros(N)
@@ -90,16 +83,7 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
         Random.seed!(seed) # Set seed if specified
     end
     # Unpack variables
-    F = network_params.F
-    G = network_params.G
-    J = network_params.J
-    lambda_in = network_params.lambda_in
-    hidden_parameters = network_params.hidden_parameters
-    out_parameters = network_params.out_parameters
-    g = network_params.g
-    N = network_params.N
-    P = network_params.P
-    n_layers = network_params.n_layers
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
     u_LIF = Array{Float64}(undef, g.n_steps+1, n_layers, N)
     u_LIF[1, :, :] = getproperty.(hidden_parameters, :u_rest)
@@ -113,6 +97,8 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
     did_spike = zeros(Bool, g.n_steps+1, n_layers, N)
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
     last_spikes_step = reshape(generate_last_spikes(vcat(u_LIF[1, :, :]...), vcat(hidden_parameters...), g), size(u_LIF[1, :, :])) .+ 1 # from individual parameters
+    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l, :, :] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
+
     did_spike[1, :, :] = (last_spikes_step .== 1)
     p_spikes = Array{Float64}(undef, N)
     I_in = zeros(N)
@@ -125,7 +111,7 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
         u_LIF[1, l, can_spike] = u_LIF[1, l, can_spike] .+ eta((1 .- last_spikes_step[l, can_spike])*g.dt, u_LIF[1, l, can_spike], hidden_parameters[l, can_spike])
     end
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         for l in 1:n_layers
             I_in = zeros(N)
@@ -162,16 +148,7 @@ end
 
 function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; show_progress::Bool=false)
     # Unpack variables
-    F = network_params.F
-    G = network_params.G
-    J = network_params.J
-    lambda_in = network_params.lambda_in
-    hidden_parameters = network_params.hidden_parameters
-    out_parameters = network_params.out_parameters
-    g = network_params.g
-    N = network_params.N
-    P = network_params.P
-    n_layers = network_params.n_layers
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
     if isa(hidden_parameters[1], LIF_parameters_discrete)
         buffer_size = maximum(getproperty.(hidden_parameters, :k_max)) - 1
@@ -202,6 +179,7 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
 
     all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * r[1, l, :] / N; end # Initialise first time step activity into lambda
 
     eta_array_all = eta(age_array, getproperty.(hidden_parameters, :u_reset) .+ 1.0, hidden_parameters) # unscaled, as scale is step-dependent; same shape as Q
     
@@ -211,7 +189,7 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
     buffer_steps = collect(1:buffer_size)
     h_hat = Array{Float64}(undef, buffer_size)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc="Hist.Dep:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc="Hist.Dep:", enabled=show_progress)
     for step in 2:g.n_steps+1
         for l in 1:n_layers
             I_in = zeros(N)
@@ -261,187 +239,4 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
     finish!(progress)
     
     return h_free, h_out_r, r, all_lambda_r
-end
-
-
-function run_ordinary_rate(network_params::ff_params{<:AbstractLIF}; show_progress::Bool=false, tau::Number=10.0)
-    # Unpack variables
-    F = network_params.F
-    G = network_params.G
-    J = network_params.J
-    lambda_in = network_params.lambda_in
-    hidden_parameters = network_params.hidden_parameters
-    out_parameters = network_params.out_parameters
-    g = network_params.g
-    N = network_params.N
-    P = network_params.P
-    n_layers = network_params.n_layers
-
-    # Linearly interpolate the gain function of every neuron
-    lerps = Array{Any}(undef, n_layers, N)
-    gain_progress = Progress(N, showspeed=true, dt=max(0.1, N*n_layers*1e-5), desc="Find ϕ's:", enabled=show_progress)
-    update!(gain_progress, 0)
-    Threads.@threads for i in 1:N
-        for layer in 1:n_layers
-            gain_i = gain(DEFAULT_H_RANGE, hidden_parameters[layer, i], g)
-            lerps[layer, i] = linear_interpolation(DEFAULT_H_RANGE, gain_i, extrapolation_bc = Flat()) # outside region = nearest point value
-        end
-        next!(gain_progress)
-    end
-    finish!(gain_progress)
-
-    function gain_approx!(dest::AbstractArray, h_array::AbstractArray, lerps_array::AbstractArray)
-        # for slices, dest should be a view not a copy!
-        for I in eachindex(h_array)
-            dest[I] = lerps_array[I](h_array[I])
-        end
-        return dest
-    end
-
-    h_free_r = Array{Float64}(undef, g.n_steps+1, n_layers, N)
-    h_free_r[1, :, :] = getproperty.(hidden_parameters, :u_rest)
-
-    rate = Array{Float64}(undef, g.n_steps+1, n_layers, N)
-    @views gain_approx!(rate[1, :, :], h_free_r[1, :, :], lerps) # views is necessary to write in place to slice!
-
-    h_out_r = Array{Float64}(undef, g.n_steps+1, P)
-    h_out_r[1, :] .= out_parameters.u_rest
-
-    all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
-    all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-
-    I = zeros(N)
-    I_out = zeros(P)
-
-    # Run network #
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc="Ordinary:", enabled = show_progress)
-    for step in 2:g.n_steps+1
-        for l in 1:n_layers
-            I = zeros(N)
-            
-            if step > g.delay_steps
-                I = J * F[l, :, :]' * all_lambda_r[step-g.delay_steps, l, :] # λ_1 is input layer
-            end # else: I = 0 (set as default)
-
-            h_free_r[step, l, :] = broadcast(update_potential, h_free_r[step-1, l, :], I, [tau], hidden_parameters[l, :], [g])
-            @views gain_approx!(rate[step, l, :], h_free_r[step, l, :], lerps[l, :]) # must use views
-            all_lambda_r[step, l+1, :] = G[l, :, :] * rate[step, l, :] / N
-        end
-
-        if step > g.delay_steps
-            I_out = J * all_lambda_r[step-g.delay_steps, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
-        end
-        h_out_r[step, :] = broadcast(update_potential, h_out_r[step-1, :], I_out, [tau], [out_parameters], [g])
-
-        next!(progress) # update progress bar
-    end
-    finish!(progress)
-
-
-    return h_free_r, h_out_r, rate, all_lambda_r
-end
-
-function run_cascade_rate(network_params::ff_params{<:AbstractLIF}; show_progress::Bool=false, linearisation_fraction::Number=1.0) # linearised around neurons thresholds
-    # Unpack variables
-    F = network_params.F
-    G = network_params.G
-    J = network_params.J
-    lambda_in = network_params.lambda_in
-    hidden_parameters = network_params.hidden_parameters
-    out_parameters = network_params.out_parameters
-    g = network_params.g
-    N = network_params.N
-    P = network_params.P
-    n_layers = network_params.n_layers
-
-    # Linearly interpolate the gain function of every neuron relative to their resting potential
-    # i.e. lerp(0) = gain(u_rest)
-    lerps = Array{Any}(undef, n_layers, N)
-    Threads.@threads for i in 1:N
-        for layer in 1:n_layers
-            gain_i = gain(DEFAULT_H_RANGE, hidden_parameters[layer, i], g)
-            lerps[layer, i] = linear_interpolation(DEFAULT_H_RANGE .- hidden_parameters[layer, i].u_rest, gain_i, extrapolation_bc = Flat()) # outside region = nearest point value
-        end
-    end
-
-    function gain_approx!(dest::AbstractArray, h_array::AbstractArray, lerps_array::AbstractArray)
-        # for slices, dest should be a view not a copy!
-        for I in eachindex(h_array)
-            dest[I] = lerps_array[I](h_array[I])
-        end
-        return dest
-    end
-
-    # Numerically find the linear response of every neuron
-    lr_length = round(Int, 200 / g.dt) # = 200 ms
-    lr_length = min(g.n_steps+1, lr_length)
-    g_LR = global_parameters(
-        dt = g.dt,   # ms
-        T = g.dt*(lr_length-1), # ms
-        delay = g.delay-g.dt # ms
-    )
-    dI = 0.1 # mV
-
-    all_G_est = Array{Float64}(undef, lr_length, n_layers, N)
-    LR_progress = Progress(N, showspeed=true, dt=max(0.1, N*n_layers*g_LR.n_steps*1e-7), desc=" Find LR:", enabled=show_progress)
-    update!(LR_progress, 0)
-    Threads.@threads for i in 1:N
-        for layer in 1:n_layers
-            h_LR = hidden_parameters[layer, i].u_rest + linearisation_fraction*(hidden_parameters[layer, i].theta - hidden_parameters[layer, i].u_rest) 
-            all_G_est[:, layer, i] = reverse(estimate_linear_response(h_LR, dI, hidden_parameters[layer, i], g_LR)) # reverse for simplicity later
-        end
-        next!(LR_progress)
-    end
-    finish!(LR_progress)
-
-    ###############
-    # Run network #
-    ###############
-    
-    h_free_r = Array{Float64}(undef, g.n_steps+1, n_layers, N)
-    h_free_r[1, :, :] .= 0 # u_rest is handled elsewhere
-
-    rate = Array{Float64}(undef, g.n_steps+1, n_layers, N)
-    @views gain_approx!(rate[1, :, :], h_free_r[1, :, :], lerps) # views is necessary to write in place to slice!
-
-    h_out_r = Array{Float64}(undef, g.n_steps+1, P)
-    h_out_r[1, :] .= out_parameters.u_rest
-
-    all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
-    all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-    
-    I_out = zeros(P)
-
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc=" Cascade:", enabled = show_progress)
-    for step in 2:g.n_steps+1
-        for l in 1:n_layers
-            I_hist = J * all_lambda_r[max(1, step-g.delay_steps+1-lr_length):step-g.delay_steps, l, :] * F[l, :, :] # shape (step-g.delay_steps, N) up to (lr_length, N)
-            # h_free_r[step, l, :] = sum(I_hist .* all_G_est[max(1, lr_length-step+2):end, l, :], dims=1)[1, :] # without resting potential!
-            Threads.@threads for i in 1:N
-                h_free_r[step, l, i] = sum(I_hist[:, i] .* all_G_est[max(1, lr_length-step+g.delay_steps+1):end, l, i]) # without resting potential!
-                rate[step, l, i] = lerps[l, i](h_free_r[step, l, i]) # h is relative to resting potential implicitly!
-            end
-            # rate[step, l, :] = gain_approx!(h_free_r[step, l, :], lerps[l, :]) # h is relative to resting potential implicitly!
-            all_lambda_r[step, l+1, :] = G[l, :, :] * rate[step, l, :] / N
-        end
-
-        if step > g.delay_steps
-            I_out = J * all_lambda_r[step-g.delay_steps, end, :] * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
-        end
-        h_out_r[step, :] = broadcast(update_potential, h_out_r[step-1, :], I_out, [out_parameters], [g])
-
-        next!(progress) # update progress bar
-    end
-    finish!(progress)
-
-    # Overwrite input potentials based on lambda's for meaningful comparison with other models
-    # h_free_r_recon = zeros(size(h_free_r)...)
-    tau = hidden_parameters[1].tau_mem
-    for layer in 1:n_layers
-        u_rest_array = getproperty.(hidden_parameters[layer, :], :u_rest)
-        h_free_r[g.delay_steps:end, layer, :] = J * lambda_to_kappa(all_lambda_r[1:end-g.delay_steps+1, layer, :], tau, g) * F[layer, :, :]
-        h_free_r[:, layer, :] .+= reshape(u_rest_array, (1, N))
-    end
-
-    return h_free_r, h_out_r, rate, all_lambda_r
 end

@@ -7,8 +7,6 @@ Then normalized to sum to 1.
 
 - ts: a vector of time points (only its length matters)
 - tau: time constant (same units as dt)
-
-(Consider moving this function to Functions.jl @Kepser)
 """
 function exp_base(ts::AbstractVector, tau::Real)
     n = length(ts)
@@ -23,7 +21,7 @@ function exp_base(ts::AbstractVector, tau::Real)
     return base
 end
 
-function calculate_target_potential(I::AbstractVector{Float64}, r::AbstractVector{Float64}, h_range::AbstractVector{Float64}, p::SRM0_parameters, g::global_parameters)
+function calculate_target_potential(I::AbstractVector{Float64}, r::AbstractVector{Float64}, h_range::AbstractVector{Float64}, p::AbstractParameters, g::global_parameters)
     # Per neuron function
     size(I) == size(r) || throw(ArgumentError("Input and rate must have same shape!"))
     gain_curve = gain(h_range, p, g) # compute gain for each value in h_range
@@ -35,7 +33,7 @@ function calculate_target_potential(I::AbstractVector{Float64}, r::AbstractVecto
     # Find target by applying inverse pointwise, such that rate_hdr[t] ≈ gain(h_target[t], ...)
     return inverse_lerp(r)
 end
-function calculate_target_potential(I::AbstractArray{Float64}, r::AbstractArray{Float64}, h_range::AbstractVector{Float64}, p::AbstractArray{SRM0_parameters}, g::global_parameters; show_progress=false)
+function calculate_target_potential(I::AbstractArray{Float64}, r::AbstractArray{Float64}, h_range::AbstractVector{Float64}, p::AbstractArray{<:AbstractParameters}, g::global_parameters; show_progress=false)
     # Function for all neurons at once
     size(I) == size(r) || throw(ArgumentError("Input I and rate r must have same shape!"))
     size(p) == Base.tail(size(r)) || throw(ArgumentError("Parameters p must have same shape as rate r tail!"))
@@ -64,7 +62,7 @@ Supports:
 Returns:
 - batch (k) of β: (p,k)
 """
-function constrained_ls(X::AbstractArray, y::AbstractArray; log::Bool=true)
+function constrained_ls(X::AbstractArray, y::AbstractArray; log::Bool=false)
     n, p, k = size(X)
     size(y, 1) == n || throw(ArgumentError("For 3D X, y must have first dimension n. Got size(y,1)=$(size(y,1)), n=$n."))
     size(y, 2) == k || throw(ArgumentError("For 3D X, y must be (n,k). Got size(y)=$(size(y)), expected (n,$k)."))
@@ -130,7 +128,7 @@ history to form a full length-T_base window. Therefore, outputs are aligned
 to times t = T_base:T (1-based indexing).
 
 """
-function compose_Xy4ls(inp_h::AbstractArray, target_y::AbstractArray, bases::AbstractMatrix)
+function compose_Xy4ls(inp_h::AbstractArray, target_y::AbstractArray, bases::AbstractMatrix; show_progress::Bool=false)
     ndims(inp_h) == 3 || throw(ArgumentError("inp_h must be 3D (T,L,N). Got ndims=$(ndims(inp_h))."))
     size(target_y) == size(inp_h) || throw(ArgumentError("target_y must have same shape as inp_h."))
 
@@ -150,10 +148,13 @@ function compose_Xy4ls(inp_h::AbstractArray, target_y::AbstractArray, bases::Abs
     # reverse bases in time dimension, now bases[:,1] is the oldest time point
     bases_r = reverse(bases, dims=2) 
     # compose X
-    @showprogress 1 "Composing X..." for ti in T_base:T
+    progress = Progress(T-T_base, showspeed=true, dt=1, desc="Find X:", enabled=show_progress)
+    for ti in T_base:T
         seg = @view inp2[ti-T_base+1:ti, :]          # (T_base, N_tot)
         X[ti-(T_base-1), :, :] .= bases_r * seg      # (N_base, N_tot)
+        next!(progress) # update progress bar
     end
+    finish!(progress)
 
     y = tar2[T_base:T, :]                            # (T_out, N_tot)
     return X, y

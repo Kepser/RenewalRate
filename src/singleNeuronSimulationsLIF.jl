@@ -31,7 +31,7 @@ function run_single_spiking(simulation_params::sn_params{<:AbstractLIF}; seed=no
     
     h_hat = fill(h[1], (N,)) # shape (N,)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, N*g.n_steps*1e-9), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, N*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         I = (step > g.delay_steps) ? I_ext[step-g.delay_steps] : 0.0
         h[step] = update_potential(h[step-1], I, parameters, g)
@@ -78,7 +78,7 @@ function run_single_spiking_alt(simulation_params::sn_params{<:AbstractLIF}; see
     u = Array{Float64}(undef, g.n_steps+1, N)
     u[1, :] = parameters.u_rest .+ eta((1 .- last_spikes_step)*g.dt, parameters.u_rest, parameters)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, N*g.n_steps*1e-9), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, N*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         can_update = (step .- last_spikes_step)*g.dt .> parameters.abs
         I = (step > g.delay_steps) ? I_ext[step-g.delay_steps] : 0.0
@@ -129,7 +129,7 @@ function run_single_history_dependent_rate(simulation_params::sn_params{<:Abstra
     r[1] = r_0
     eta_array_all = eta(age_array, parameters.u_reset + 1.0, parameters) # unscaled, as scale is step-dependent; same shape as Q
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         # Step 1: Update potential
         I = (step > g.delay_steps) ? I_ext[step-g.delay_steps] : 0.0

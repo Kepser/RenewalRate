@@ -107,7 +107,7 @@ function run_spiking(network_params::ff_params_sparse{SRM0}; seed=nothing, show_
     I_in = zeros(N)
     I_out = zeros(P)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
     @inbounds for step in 2:g.n_steps+1
         for l in 1:n_layers
 
@@ -187,7 +187,7 @@ function run_history_dependent_rate(network_params::ff_params_sparse{SRM0}; show
     I_in = zeros(N)
     I_out = zeros(P)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc="Hist.Dep:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc="Hist.Dep:", enabled=show_progress)
     for step in 2:g.n_steps+1
         # Shift buffer
         shift_first_dimension!(Q, 1) # move Q buffer back one in time

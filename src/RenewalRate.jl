@@ -14,7 +14,7 @@ export
     ## core utils
     global_parameters, 
     DEFAULT_GLOBAL_PARAMETERS,
-    DEFAULT_DEFAULT_H_RANGE,
+    DEFAULT_H_RANGE,
     generate_patterns,
     generate_connectivity,
     lambda_to_kappa,
@@ -85,9 +85,10 @@ export
     ## Kernel fitting
     fit_linear_kernels,
     fit_and_run_optimized_rate
+    # calculate_target_potential,
     # exp_base,
     # constrained_ls,
-    # compose_Xy4ls
+    # compose_Xy4ls,
 ######
 
 # Core functions

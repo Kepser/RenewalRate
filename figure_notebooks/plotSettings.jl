@@ -1,0 +1,47 @@
+using PyPlot
+PyPlot.svg(false)
+
+mmpi = 25.4 # mm per inch
+
+rcParams = PyPlot.PyDict(PyPlot.matplotlib."rcParams")
+rcParams["svg.fonttype"] = "none"
+rcParams["font.family"] = "arial"
+rcParams["font.size"] = 7
+rcParams["axes.labelsize"] = 8
+rcParams["axes.linewidth"] = 1.0
+rcParams["lines.linewidth"] = 1.0
+rcParams["figure.figsize"] = (40 / mmpi, 40 / mmpi)
+rcParams["figure.dpi"] = 108.79/1.25 # gives physical size when printed
+rcParams["lines.dashdot_pattern"] = [3.8, 1.6, 1.0, 1.6]
+
+using Plots: HSV, hex
+
+function hexHSV(H, S, V)
+    return "#" * hex(HSV(H, S, V))
+end
+
+struct method_format
+    label::String
+    label_abrv::String
+    color::String
+    fill_color::String
+end
+
+# Define format for each depicted method
+method_formats = Dict(
+    :s => method_format("Spiking", "S", "#3da44d", "#1e5226"),
+    :hdr => method_format("History-dependent rate", "HDR", "#224a22", "#3f6b2e"),
+    :or => method_format("Ordinary rate (naive)", "Ord", "#ababab", "#ababab"),
+    :oro => method_format("Ordinary rate (optimised)", "Opt", "#53538a", "#53538a"),
+    :ln => method_format("Linear-Nonlinear Cascade", "O-B", "#507aa3", "#6e7d8a")
+)
+all_methods = collect(keys(method_formats))
+nothing
+
+
+# all_method_labels = ["Spiking", "History-dependent rate", "Ordinary rate", "Linear-nonlinear cascade"]
+# all_method_labels_short = ["S", "HDR", "OR", "LNC"]
+# all_method_fillcolors = [hexHSV(120, 0.56, 0.9), hexHSV(120, 0.56, 0.5), hexHSV(0, 0, 0.67), hexHSV(240, 0., 0.33)]
+# all_method_colors = [hexHSV(120, 0.56, 0.77), hexHSV(120, 0.56, 0.5), hexHSV(0, 0, 0.67), hexHSV(240, 0., 0.33)]
+# all_method_fillcolors = ["#7adb54", "#3f6b2e", "#ababab", "#545454"] # nearly identical to above lines
+# all_method_colors = ["#56c456", "#224c22", "#ababab", "#545454"] 

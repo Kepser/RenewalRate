@@ -149,7 +149,7 @@ function run_spiking_vs_history_dependent_rate_online(network_params::ff_params{
     fit!.(MSE_total_out_r, (h_out_r_current .- h_out_s_current).^2)
     fit!.(normalisation_consts_out, h_out_s_current)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         ##########################
         # Spiking network update #
@@ -417,7 +417,7 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online(network_p
 
     fit!.(normalisation_consts_out, h_out_s_current)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc="All networks:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc="All networks:", enabled=show_progress)
     for step in 2:g.n_steps+1
         ##########################
         # Spiking network update #
@@ -796,7 +796,7 @@ function run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(ne
 
     fit!.(normalisation_consts_out, h_out_s_current)
 
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc="All networks:", enabled = show_progress)
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc="All networks:", enabled=show_progress)
     for step in 2:g.n_steps+1
         ##########################
         # Spiking network update #
