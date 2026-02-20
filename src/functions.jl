@@ -152,3 +152,16 @@ function R2(x, y)
 
     return result
 end
+
+####################
+# Neuron functions #
+####################
+
+function update_potential(h_prev, I_in, p::AbstractParameters, g::global_parameters)
+    # Differential equation for tau=p.tau_mem
+    return h_prev + g.dt/p.tau_mem * (p.u_rest - h_prev + I_in)
+end
+function update_potential(h_prev, I_in, tau::Number, p::AbstractParameters, g::global_parameters)
+    # Differential equation for arbitrary tau
+    return h_prev + g.dt/tau * (p.u_rest - h_prev + I_in)
+end

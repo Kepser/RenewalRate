@@ -248,15 +248,6 @@ function initialise_Q(h0::AbstractArray, r0::AbstractArray, buffer_size::Int, p:
     return stack(broadcast(initialise_Q, h0, r0, buffer_size, p, g)) # stack converts from (a x b) Matrix{(c) Vector{}} to (c x a x b) Vector
 end
 
-function update_potential(h_prev, I_in, p::AbstractLIF, g::global_parameters)
-    # Differential equation for tau=p.tau_mem
-    return h_prev + g.dt/p.tau_mem * (p.u_rest - h_prev + I_in)
-end
-function update_potential(h_prev, I_in, tau::Number, p::AbstractLIF, g::global_parameters)
-    # Differential equation for arbitrary tau
-    return h_prev + g.dt/tau * (p.u_rest - h_prev + I_in)
-end
-
 function estimate_linear_response(I0::Number, dI::Number, p::AbstractLIF, g::global_parameters)
     # Run single integral equation for a pulse input to estimate linear response kernel
     # I0 is the input potential around which the linearisation is performed.

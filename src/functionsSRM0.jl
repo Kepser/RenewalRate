@@ -88,12 +88,42 @@ function f!(output::AbstractArray, u::AbstractArray, p::AbstractArray{SRM0_param
 end
 
 
+function generate_S_stat!(out::AbstractArray{Float64, 1}, h0::Number, p::SRM0_parameters, g::global_parameters)
+    # Generate stationary survival distribution and write to `out` starting 0 delay,
+    # such that `out[k] = S(k-1) = exp[-sum_{m'=1}^{k-1} f(η(m'Δt) + h0)Δt]`
+    #
+    # Note: for k > k_max this could be optimised using rho0 = f(h0).
+    # but this is not done here as this is rarely needed.
+
+    # Compute sum, initialise at m=0
+    integral = 0.0 # integral(m)
+    out[1] = 1.0 # by definition
+    n_max = length(out)
+
+    for k in 1:n_max-1
+        age = k*g.dt
+        rho = f(eta(age, p) + h0, p)
+        integral += rho * g.dt # adds term m'=m to integral
+
+        out[k+1] = exp(-integral)
+    end
+    return out
+end
+function generate_S_stat(h0::Number, p::SRM0_parameters, g::global_parameters; output_size::Union{Nothing, Int}=nothing)
+    output_size = isnothing(output_size) ? Int(p.s_max / g.dt) : output_size # default=k_max
+
+    output = Array{Float64}(undef, output_size) # allocate output array of size output_size
+    return generate_S_stat!(output, h0, p, g)
+end
+
+
 function gain(h0::Number, p::SRM0_parameters, g::global_parameters)
     # Gain function based on the proper discrete normalisation equation, derived from discrete spiking statistics.
     # Specifically, gain(h0) = 1/<ISI> where
     # <ISI> = sum_{m=0}^{k_max-2} S(m)Δt + S(k_max-1)Δt / (1 - exp(-f(h0)Δt))
     # and
-    # S(m) = exp[-sum_{m'=1}^m f(η(m'Δt) + h0)Δt] = exp[-integral(m)]
+    # integral(m) = sum_{m'=1}^m f(η(m'Δt) + h0)Δt
+    # S(m) = exp[-integral(m)]
     # where the tail term with k_max-1 comes from the finite refractory kernel (η(k_max Δt) = 0)
 
     # Get buffer size
@@ -129,33 +159,43 @@ end
 
 
 # Function to initialise last spiking times
-function generate_last_spikes(h0::Number, N::Int, p::SRM0_parameters, g::global_parameters, rng::Random.AbstractRNG=Random.default_rng())
-    # Sample from distribution of last spike times in stationary case, according to:
-    # P(last spike at -s) = P(spike at -s)*P(no spike in [-s, 0)) = <v>*S(0|-s)*dt
-    
-    # buffer_size = k_max - 1
+function generate_last_spikes(h0::Number, N::Int, p::SRM0_parameters, g::global_parameters; rng::Random.AbstractRNG=Random.default_rng())
+    # Sample N times from the stationary survival distribution, returning values from 0 to -(k_max-1) = just spiked to no kernel anymore next step.
     buffer_size = Int(p.s_max / g.dt) - 1
-    age_array = (1:buffer_size)*g.dt
-    all_rho = f(eta(age_array, p) .+ h0, p)
+    probs = ProbabilityWeights(ones(buffer_size+1)) # +1 as includes k=0
+    
+    # Fill with S(k)
+    generate_S_stat!(view(probs, 1:buffer_size), h0, p, g) # k=0 to k=k_max-2
+    
+    # Make probability distribution
+    @views probs[1:end-1] .*= gain(h0, p, g) * g.dt 
+    @views probs[end] = 1 - sum(probs[1:end-1]) # replace entry at k_max-1 with all entries from k_max-1 to infinity
 
-    ints = zeros(Float64, length(age_array)+1) # padded with zero for m=0
-    ints[2:end] = cumsum(all_rho)*g.dt
-    S_stat = exp.(-ints) # stationary distribution for h=h0, from S(0) to S(k_max-1)
-
-    all_probs = S_stat * gain(h0, p, g) * g.dt
-
-    # Replace entry at k_max-1 with all entries from k_max-1 to infinity
-    all_probs[end] = 1 - sum(all_probs[1:end-1])
-
-    # Take N samples from distribution
-    return -sample(rng, 0:buffer_size, Weights(all_probs), N) # returns values from 0 to -(k_max-1)
+    # Sample 
+    return -sample(rng, 0:buffer_size, probs, N) 
 end
-# broadcasting
-function generate_last_spikes(h0::Number, p::AbstractArray{SRM0_parameters}, g::global_parameters, rng::Random.AbstractRNG=Random.default_rng())
-    return vcat(broadcast(generate_last_spikes, h0, 1, p, g, rng)...) # sample once per distribution, and flatten nested array
-end
-function generate_last_spikes(h0::AbstractArray, p::AbstractArray{SRM0_parameters}, g::global_parameters, rng::Random.AbstractRNG=Random.default_rng())
-    return vcat(broadcast(generate_last_spikes, h0, 1, p, g, rng)...) # sample once per distribution, and flatten nested array
+function generate_last_spikes(h0::AbstractArray{<:Number}, p::AbstractArray{SRM0_parameters}, g::global_parameters; rng::Random.AbstractRNG=Random.default_rng())
+    # Sample once per neuron from their neuron-specific stationary survival distribution, returning values from 0 to -(k_max-1).
+    size(h0) == size(p) || throw(ArgumentError("h0 and p must be of the same size! Found $(size(h0)) and $(size(p))."))
+    
+    buffer_size = Int(maximum(getproperty.(p, :s_max)) / g.dt) - 1 # maximum k_max-1
+    probs = ProbabilityWeights(ones(buffer_size+1)) # +1 as includes k=0
+
+    last_spikes_step = Array{Int}(undef, size(h0))
+
+    @inbounds for I in eachindex(h0, p)
+        # Fill with S(k)
+        generate_S_stat!(view(probs, 1:buffer_size), h0[I], p[I], g) # k=0 to k=k_max-2
+        
+        # Make probability distribution
+        @views probs[1:end-1] .*= gain(h0[I], p[I], g) * g.dt 
+        @views probs[end] = 1 - sum(probs[1:end-1]) # replace entry at k_max-1 with all entries from k_max-1 to infinity
+
+        # Sample
+        last_spikes_step[I] = -sample(rng, 0:buffer_size, probs)
+    end
+
+    return last_spikes_step
 end
 
 function initialise_Q(h0::Number, r0::Number, buffer_size::Int, p::SRM0_parameters, g::global_parameters)
@@ -163,27 +203,23 @@ function initialise_Q(h0::Number, r0::Number, buffer_size::Int, p::SRM0_paramete
     # buffer_size = k_max - 1
     # Calculates Q(m|0) = A S(m-1|0) for m=1 to m=k_max-1
 
-    age_array = (1:buffer_size-1)*g.dt # at k_max is not needed as eta(k_max)=0
-    all_rho = f(eta(age_array, p) .+ h0, p) # from m=1 to m=k_max-1
-    
-    ints = zeros(Float64, length(age_array)+1) # padded with zero for S(0)
-    ints[2:end] = cumsum(all_rho)*g.dt
-    S_stat = exp.(-ints) # stationary distribution for h=h0, from S(0) to S(k_max-2)
-
-    return S_stat * r0 # dt no longer included!
+    Q = generate_S_stat(h0, p, g, output_size=buffer_size)
+    Q .*= r0
+    return Q # dt not included!
 end
 function initialise_Q(h0::AbstractArray, r0::AbstractArray, buffer_size::Int, p::AbstractArray{SRM0_parameters}, g::global_parameters)
-    return stack(broadcast(initialise_Q, h0, r0, buffer_size, p, g)) # stack converts from (a x b) Matrix{(c) Vector{}} to (c x a x b) Vector
-end
+    size(h0) == size(p) || throw(ArgumentError("h0 and p must be of the same size! Found $(size(h0)) and $(size(p))."))
+    size(h0) == size(r0) || throw(ArgumentError("h0 and r0 must be of the same size! Found $(size(h0)) and $(size(r0))."))
+    
+    Q = Array{Float64}(undef, buffer_size, size(h0)...) # allocate output array
 
+    # Compute Q for each neuron
+    @inbounds for I in eachindex(h0) 
+        generate_S_stat!(view(Q, :, I), h0[I], p[I], g)
+        @views Q[:, I] .*= r0[I]
+    end
 
-function update_potential(h_prev::Number, I_in::Number, p::SRM0_parameters, g::global_parameters)
-    # Differential equation for tau=p.tau_mem
-    return h_prev + g.dt/p.tau_mem * (p.u_rest - h_prev + I_in)
-end
-function update_potential(h_prev::Number, I_in::Number, tau::Number, p::SRM0_parameters, g::global_parameters)
-    # Differential equation for arbitrary tau
-    return h_prev + g.dt/tau * (p.u_rest - h_prev + I_in)
+    return Q
 end
 
 function estimate_linear_response(I0::Number, dI::Number, p::SRM0_parameters, g::global_parameters)

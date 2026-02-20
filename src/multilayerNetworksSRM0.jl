@@ -22,7 +22,7 @@ function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progres
 
     did_spike = zeros(Bool, g.n_steps+1, n_layers, N)
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
-    last_spikes_step = reshape(generate_last_spikes(vcat(h[1, :, :]...), vcat(hidden_parameters...), g), size(h[1, :, :])) .+ 1 # from individual parameters
+    last_spikes_step = generate_last_spikes(view(h, 1, :, :), hidden_parameters, g) .+ 1 # from individual parameters
     did_spike[1, :, :] = (last_spikes_step .== 1)
     for l in 1:n_layers; all_lambda[1, l+1, :] = G[l, :, :] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
 
@@ -72,8 +72,7 @@ end
 # History-Dependent Rate #
 ##########################
 
-# NOTE: right now this takes twice as long as old implementation as rho is calculated both
-# using h[step] as well as h[step-1]. This may be able to be optimised?
+# Significantly optimised HDR; See below for older implementation
 function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progress::Bool=false)
     # Unpack variables
     @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
@@ -84,6 +83,125 @@ function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progre
     r_0 = gain(h_0, hidden_parameters, g) # same shape as hidden_parameters
 
     Q = initialise_Q(h_0, r_0, buffer_size, hidden_parameters, g) # shape (buffer_size, n_layers, N)
+
+    r = Array{Float64}(undef, g.n_steps + 1, n_layers, N)
+    r[1, :, :] .= r_0
+
+    h_r = Array{Float64}(undef, g.n_steps+1, n_layers, N)
+    h_r[1, :, :] = h_0
+
+    h_out_r = Array{Float64}(undef, g.n_steps+1, P)
+    h_out_r[1, :] .= out_parameters.u_rest
+
+    all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
+    all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * r[1, l, :] / N; end # Initialise first time step activity into lambda
+
+    I_in = zeros(n_layers, N)
+    I_out = zeros(P)
+
+    # Reformat some arrays into more efficient shape
+    Fts = [copy(transpose(F[l, :, :])) for l in 1:n_layers] # shape (n_layers, (N, P))
+    Gs = [copy(G[l, :, :]) for l in 1:n_layers] # shape (n_layers, (P, N))
+    lambdas = [copy(transpose(all_lambda_r[:, l, :])) for l in 1:n_layers+1] # shape (n_layers+1, (P, T))
+
+    # scratch arrays
+    all_exps = similar(Q) # same shape as Q
+    eta_array_all = Array{Float64}(undef, buffer_size, n_layers, N)
+    for I in CartesianIndices(Base.tail(size(all_exps)))
+        eta_array_all[:, I] = eta(age_array, hidden_parameters[I])
+        rhos = f(h_r[1, I] .+ eta_array_all[:, I], hidden_parameters[I])
+        all_exps[:, I] .= exp.(-rhos .* g.dt)
+    end
+
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc="Hist.Dep:", enabled=show_progress)
+    for step in 2:g.n_steps+1
+        # Get synaptic input per layer
+        @inbounds for l in 1:n_layers
+            if step > g.delay_steps
+                mul!(view(I_in, l, :), Fts[l], view(lambdas[l], :, step-g.delay_steps)) # λ_1 is input layer
+                @views I_in[l, :] .*= J
+            else
+                @views I_in[l, :] .= 0
+            end
+        end
+        
+        # Shift buffer per neuron
+        shift_first_dimension!(Q, 1) # move Q buffer back one in time
+        copy!(view(Q, 1, :, :), view(r, step-1, :, :)) # k=0 gives activity itself, no dt!
+
+        # Per-neuron update
+        @inbounds Threads.@threads for I in CartesianIndices((n_layers, N))
+            # Update potential
+            h_r[step, I] = update_potential(h_r[step-1, I], I_in[I], hidden_parameters[I], g)
+            
+            # Update buffer based on h[step-1]
+            @views Q[2:end, I] .*= all_exps[1:end-1, I]
+
+            # Calculate new activity
+            sQ = 0.0
+            exp_inst = exp(-f(h_r[step, I], hidden_parameters[I]) * g.dt)
+            @inbounds @simd for k in 1:buffer_size
+                all_exps[k, I] = exp(-f(h_r[step, I] + eta_array_all[k, I], hidden_parameters[I]) * g.dt)
+            end
+            @inbounds @simd for k in 1:buffer_size
+                sQ += (all_exps[k, I] - exp_inst) * Q[k, I]
+            end
+
+            r[step, I] = ((1 - exp_inst)/g.dt) - sQ
+        end
+
+        # Project activity to lambda space
+        @inbounds for l in 1:n_layers
+            @views mul!(lambdas[l+1][:, step], Gs[l], r[step, l, :])
+            @views lambdas[l+1][:, step] ./= N
+        end
+
+        # Output neurons update
+        if step > g.delay_steps
+            @views copy!(I_out, lambdas[end][:, step-g.delay_steps])
+            I_out .*= J * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+        end # I_out=0 default
+        @views broadcast!(update_potential, h_out_r[step, :], h_out_r[step-1, :], I_out, out_parameters, g)
+        
+        next!(progress) # update progress bar
+    end
+    finish!(progress)
+
+    # Reformat lambdas back into common shape
+    for l in 1:n_layers+1
+        @views copy!(all_lambda_r[:, l, :], transpose(lambdas[l]))
+    end
+    
+    return h_r, h_out_r, r, all_lambda_r
+end
+#####################
+# Q update schedule #
+#####################
+# Q only contains history. Current time step is contained in rho(t|t_hat) in front.
+# buffer_size = k_max - 1
+#
+# Q = shift(Q)
+# Q[1] = r[step-1]
+# Q[2] *= exp(-f(eta(1) + h_free[step-1])*g.dt)
+# Q[3] *= exp(-f(eta(2) + h_free[step-1])*g.dt)
+# ...
+# Q[buffer_size] *= exp(-f(eta(buffer_size-1) + h_free[step-1])*g.dt)
+######
+
+
+# NOTE: quite unoptimised but more intelligible
+function run_history_dependent_rate_old(network_params::ff_params{SRM0}; show_progress::Bool=false)
+    # Unpack variables
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
+
+    buffer_size = Int(maximum(getproperty.(hidden_parameters, :s_max)) / g.dt) - 1 # -1, as eta(s_max)=0 so not needed
+    # if buffer_size > s_max for some neurons this is no problem as relevant eta will be 0 anyway (in theory)
+    age_array = (1:buffer_size)*g.dt
+    h_0 = getproperty.(hidden_parameters, :u_rest) # same shape as hidden_parameters
+    r_0 = gain(h_0, hidden_parameters, g) # same shape as hidden_parameters
+
+    Q = initialise_Q(h_0, r_0, buffer_size, hidden_parameters, g) # shape (buffer_size, n_layers, N): s of Δt to (k_max-1)Δt
 
     r = Array{Float64}(undef, g.n_steps + 1, n_layers, N)
     r[1, :, :] .= r_0
@@ -152,19 +270,3 @@ function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progre
     
     return h_r, h_out_r, r, all_lambda_r
 end
-#####################
-# Q update schedule #
-#####################
-# Q only contains history. Current time step is contained in rho(t|t_hat) in front.
-# buffer_size = k_max - 1
-#
-# Q = shift(Q)
-# Q[1] = r[step-1]
-# Q[2] *= exp(-f(eta(1) + h_free[step-1])*g.dt)
-# Q[3] *= exp(-f(eta(2) + h_free[step-1])*g.dt)
-# ...
-# Q[buffer_size] *= exp(-f(eta(buffer_size-1) + h_free[step-1])*g.dt)
-######
-
-
-
