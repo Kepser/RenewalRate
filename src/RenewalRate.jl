@@ -84,6 +84,7 @@ export
 
     ## Kernel fitting
     fit_linear_kernels,
+    fit_optimized_rate,
     fit_and_run_optimized_rate
     # calculate_target_potential,
     # exp_base,

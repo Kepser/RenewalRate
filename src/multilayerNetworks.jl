@@ -323,6 +323,27 @@ fitkwargs: is_global::Bool=true, kernel_duration::Float64=100.0, batch_size::Int
 ff_params may be supplied to define the training setup. If not supplied, `seed_train` and `T_train` are
 used to generate training data with gaussian external input.
 """
+function fit_optimized_rate(network_params_train::Union{ff_params{T}, Nothing}; show_progress::Bool=false,
+                            fitkwargs...) where T<:AbstractParameters
+    g_train = network_params_train.g
+
+    ## simulate the history_dependent rate model to get all_lambda_hdr and rate_hdr
+    n_layers = network_params_train.n_layers
+    N = network_params_train.N
+    _, _, rate_hdr, all_lambda_hdr = run_history_dependent_rate(network_params_train, show_progress=show_progress)
+    ## Calculate I_in_all (X) and h_target (y)
+    I_in_all = zeros(g_train.n_steps+1, n_layers, N)
+    for l in 1:n_layers
+        I_in_all[1+g_train.delay_steps:end, l, :] = network_params_train.J * network_params_train.F[l] * all_lambda_hdr[1:g_train.n_steps+1-g_train.delay_steps, l, :] # λ_1 is input layer
+    end 
+    h_target = calculate_target_potential(I_in_all, rate_hdr, DEFAULT_H_RANGE, network_params_train.hidden_parameters, g_train, show_progress=show_progress)
+
+    # Fit the kernel(s) to the target potentials
+    linear_kernels = fit_linear_kernels(I_in_all, h_target, g_train; show_progress=show_progress, fitkwargs...)
+    
+    return linear_kernels
+end
+
 function fit_and_run_optimized_rate(network_params::ff_params{T}; network_params_train::Union{ff_params{T}, Nothing}=nothing, show_progress::Bool=false,
                                     seed_train::Union{Int,String}="train", T_train::Float64=5000.0, fitkwargs...) where T<:AbstractParameters
     # Unpack variables
@@ -347,18 +368,8 @@ function fit_and_run_optimized_rate(network_params::ff_params{T}; network_params
         g_train.dt == g.dt || throw(ArgumentError("dt mismatch between train and test! Got $(g_train.dt) (train) and $(g.dt) (test)."))
     end
 
-    ## simulate the history_dependent rate model to get all_lambda_hdr and rate_hdr
-    _, _, rate_hdr, all_lambda_hdr = run_history_dependent_rate(network_params_train, show_progress=show_progress)
-    ## Calculate I_in_all (X) and h_target (y)
-    I_in_all = zeros(g_train.n_steps+1, n_layers, N)
-    for l in 1:n_layers
-        I_in_all[1+g_train.delay_steps:end, l, :] = network_params_train.J * network_params_train.F[l] * all_lambda_hdr[1:g_train.n_steps+1-g_train.delay_steps, l, :] # λ_1 is input layer
-    end 
-    h_target = calculate_target_potential(I_in_all, rate_hdr, DEFAULT_H_RANGE, network_params_train.hidden_parameters, g_train, show_progress=show_progress)
+    linear_kernels = fit_optimized_rate(network_params_train; show_progress=show_progress, fitkwargs...)
 
-    # Fit the kernel(s) to the target potentials
-    linear_kernels = fit_linear_kernels(I_in_all, h_target, g; show_progress=show_progress, fitkwargs...)
-    
     # Run cascade rate model with generated kernel(s)
     return run_cascade_rate(network_params, linear_kernels, show_progress=show_progress)
 end
