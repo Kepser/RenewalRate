@@ -48,8 +48,8 @@ function generate_ff_params_SRM0_tau(N::Int, P::Int, tau_eta::Float64, n_layers:
     G = Array{Float64}(undef, n_layers, P, N)
     for l in 1:n_layers
         F_l = generate_patterns(P, N)
-        G[l, :, :] = F_l # Recoding
-        F[l, :, :] = F_l
+        G[l] = F_l # Recoding
+        F[l] = F_l
     end
 
     # Scale weights based on parameters
@@ -60,8 +60,8 @@ function generate_ff_params_SRM0_tau(N::Int, P::Int, tau_eta::Float64, n_layers:
             if P ≥ 2
                 G[layer, m, :] .-= (sum(b[layer, :]) - b[layer, m]) / (P-1) # subract mean of patterns ν ≠ μ
             end
-            gains = gain(getproperty.(all_parameters[layer, :], :u_rest) .+ α * F[layer, m, :], all_parameters[layer, :], g)
-            c[layer, m] = (mean(F[layer, m, :] .* gains) - b[layer, m]*mean(gains)) / α
+            gains = gain(getproperty.(all_parameters[layer, :], :u_rest) .+ α * F[layer][:, m], all_parameters[layer, :], g)
+            c[layer, m] = (mean(F[layer][:, m] .* gains) - b[layer, m]*mean(gains)) / α
             G[layer, m, :] ./= c[layer, m]
         end
     end

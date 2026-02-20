@@ -5,8 +5,8 @@
 ######################
 
 struct ff_params{T<:AbstractParameters}
-    F::Array{Float64, 3} # incoming weights, n_layers x P x N
-    G::Array{Float64, 3} # outgoing weights, n_layers x P x N
+    F::Vector{Array{Float64, 2}} # incoming weights, (n_layers, (N x P))
+    G::Vector{Array{Float64, 2}} # outgoing weights, (n_layers, (P x N))
     J::Float64 # weight scaling
     lambda_in::Array{Float64, 2} # n_steps+1 x P
     
@@ -20,20 +20,24 @@ struct ff_params{T<:AbstractParameters}
     n_layers::Int # number of hidden layers
 
     # Array assertions and size inference
-    function ff_params{T}(F::AbstractArray{<:Number, 3}, G::AbstractArray{<:Number, 3}, J::Number, lambda_in::AbstractArray{<:Number, 2},
-                            hidden_parameters::AbstractArray{T, 2}, out_parameters::T, g::global_parameters) where T<:AbstractParameters
-        size(F) == size(G) || throw(ArgumentError("F and G must have the same size!"))
-        n_layers, P, N = size(F)
+    function ff_params{T}(F::AbstractVector{<:AbstractArray{<:Number, 2}}, G::AbstractVector{<:AbstractArray{<:Number, 2}}, J::Number, lambda_in::AbstractArray{<:Number, 2},
+                          hidden_parameters::AbstractArray{T, 2}, out_parameters::T, g::global_parameters) where T<:AbstractParameters
+        !isempty(F) || throw(ArgumentError("F cannot be empty!"))
+        size(F) == size(G) || throw(ArgumentError("F and G must have the same number of layers!"))
+        all(size.(transpose.(F)) .== size.(G)) || throw(ArgumentError("F and G must have the same size (one transposed)!"))
+        all(A -> size(A) == size(F[1]), F) || throw(ArgumentError("F must have same shape for each layer!"))
+        n_layers = length(F)
+        N, P = size(F[1])
 
         size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must have size (n_layers, N)!"))
-        (size(lambda_in) == (g.n_steps+1, P)) || throw(ArgumentError("lambda_in must have size (n_steps+1, P)!"))
+        size(lambda_in) == (g.n_steps+1, P) || throw(ArgumentError("lambda_in must have size (n_steps+1, P)!"))
 
         return new(F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers)
     end
 end
 
-function generate_parameters(::Type{SRM0}, dims::Dims, g::global_parameters; seed::Union{Nothing, Integer, AbstractString}=nothing)
-    # Define distributions to sample parameters from
+function generate_parameters(::Type{SRM0}, dims::Dims, g::global_parameters; seed::Union{Nothing, Integer, AbstractString}=nothing, kwargs...)
+    # Define distributions to sample parameters from (if not specified in kwargs)
     abs_dist = Truncated(Normal(5, 1), 3, 10)
     u_rest_dist = Truncated(Normal(10, 3), 0, 15)
     delta_dist = Truncated(Normal(4, 0.75), 0.75, 5)
@@ -46,13 +50,21 @@ function generate_parameters(::Type{SRM0}, dims::Dims, g::global_parameters; see
     # Create array and sample for each element
     params = Array{SRM0_parameters}(undef, dims)
     for I in CartesianIndices(params)
-        params[I] = SRM0_parameters(abs = rand(abs_dist), u_rest = rand(u_rest_dist), delta = rand(delta_dist),
-                                    theta = rand(theta_dist), rho_0 = rand(rho_0_dist), tau_eta = 20.0, s_max = 80.0)
+        params[I] = SRM0_parameters(
+            abs     = get(kwargs, :abs, rand(abs_dist)),
+            u_rest  = get(kwargs, :u_rest, rand(u_rest_dist)),
+            delta   = get(kwargs, :delta, rand(delta_dist)),
+            theta   = get(kwargs, :theta, rand(theta_dist)),
+            rho_0   = get(kwargs, :rho_0, rand(rho_0_dist)),
+            tau_eta = get(kwargs, :tau_eta, 20.0),
+            eta_0   = get(kwargs, :eta_0, 20.0),
+            s_max   = get(kwargs, :s_max, 80.0)
+        )
     end
     return params
 end
-function generate_parameters(T::Type{<:AbstractLIF}, dims::Dims, g::global_parameters; seed::Union{Nothing, Integer, AbstractString}=nothing)
-    # Define distributions to sample parameters from
+function generate_parameters(T::Type{<:AbstractLIF}, dims::Dims, g::global_parameters; seed::Union{Nothing, Integer, AbstractString}=nothing, kwargs...)
+    # Define distributions to sample parameters from (if not specified in kwargs)
     abs_dist = Truncated(Normal(5, 1), 3, 10)
     u_rest_dist = Truncated(Normal(10, 3), 0, 15)
     u_reset_dist = Truncated(Normal(-2, 3), -10, 0)
@@ -67,13 +79,27 @@ function generate_parameters(T::Type{<:AbstractLIF}, dims::Dims, g::global_param
     params = Array{T}(undef, dims)
     if T === LIF_parameters_discrete
         for I in CartesianIndices(params)
-            params[I] = LIF_parameters_discrete(k_abs = round(Int, rand(abs_dist) / g.dt), u_rest = rand(u_rest_dist), u_reset = rand(u_reset_dist), delta = rand(delta_dist),
-                                                theta = rand(theta_dist), rho_0 = rand(rho_0_dist), k_max = round(Int, 40.0 / g.dt))
+            params[I] = LIF_parameters_discrete(
+                k_abs   = get(kwargs, :k_abs, round(Int, rand(abs_dist) / g.dt)),
+                u_rest  = get(kwargs, :u_rest, rand(u_rest_dist)),
+                u_reset = get(kwargs, :u_reset, rand(u_reset_dist)),
+                delta   = get(kwargs, :delta, rand(delta_dist)),
+                theta   = get(kwargs, :theta, rand(theta_dist)),
+                rho_0   = get(kwargs, :rho_0, rand(rho_0_dist)),
+                k_max   = get(kwargs, :k_max, round(Int, 40.0 / g.dt))
+            )
         end
     else
-        for I in CartesianIndices(params)
-            params[I] = LIF_parameters(abs = rand(abs_dist), u_rest = rand(u_rest_dist), u_reset = rand(u_reset_dist), delta = rand(delta_dist),
-                                       theta = rand(theta_dist), rho_0 = rand(rho_0_dist), s_max = 40.0)
+        for I in CartesianIndices(params)            
+            params[I] = LIF_parameters(
+                abs     = get(kwargs, :abs, rand(abs_dist)),
+                u_rest  = get(kwargs, :u_rest, rand(u_rest_dist)),
+                u_reset = get(kwargs, :u_reset, rand(u_reset_dist)),
+                delta   = get(kwargs, :delta, rand(delta_dist)),
+                theta   = get(kwargs, :theta, rand(theta_dist)),
+                rho_0   = get(kwargs, :rho_0, rand(rho_0_dist)),
+                s_max   = get(kwargs, :s_max, 40.0)
+            )
         end
     end
     return params
@@ -155,7 +181,7 @@ function run_ordinary_rate(network_params::ff_params{<:AbstractParameters}; show
 
     all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * rate[1, l, :] / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * rate[1, l, :] / N; end # Initialise first time step activity into lambda
 
     I = zeros(N)
     I_out = zeros(P)
@@ -166,14 +192,14 @@ function run_ordinary_rate(network_params::ff_params{<:AbstractParameters}; show
         for l in 1:n_layers
             
             if step > g.delay_steps
-                I = J * F[l, :, :]' * all_lambda_r[step-g.delay_steps, l, :] # λ_1 is input layer
+                I = J * F[l] * all_lambda_r[step-g.delay_steps, l, :] # λ_1 is input layer
             else
                 I .= 0
             end
 
             h_free_r[step, l, :] = broadcast(update_potential, h_free_r[step-1, l, :], I, [tau], hidden_parameters[l, :], [g])
             @views gain_approx!(rate[step, l, :], h_free_r[step, l, :], lerps[l, :]) # must use views
-            all_lambda_r[step, l+1, :] = G[l, :, :] * rate[step, l, :] / N
+            all_lambda_r[step, l+1, :] = G[l] * rate[step, l, :] / N
         end
 
         if step > g.delay_steps
@@ -326,7 +352,7 @@ function fit_and_run_optimized_rate(network_params::ff_params{T}; network_params
     ## Calculate I_in_all (X) and h_target (y)
     I_in_all = zeros(g_train.n_steps+1, n_layers, N)
     for l in 1:n_layers
-        I_in_all[1+g_train.delay_steps:end, l, :] = network_params_train.J * all_lambda_hdr[1:g_train.n_steps+1-g_train.delay_steps, l, :] * network_params_train.F[l, :, :] # λ_1 is input layer
+        I_in_all[1+g_train.delay_steps:end, l, :] = network_params_train.J * network_params_train.F[l] * all_lambda_hdr[1:g_train.n_steps+1-g_train.delay_steps, l, :] # λ_1 is input layer
     end 
     h_target = calculate_target_potential(I_in_all, rate_hdr, DEFAULT_H_RANGE, network_params_train.hidden_parameters, g_train, show_progress=show_progress)
 
@@ -432,14 +458,14 @@ function run_cascade_rate(network_params::ff_params{<:AbstractParameters}, linea
 
     all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * rate[1, l, :] / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * rate[1, l, :] / N; end # Initialise first time step activity into lambda
     
     I_out = zeros(P)
 
     progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc=" Cascade:", enabled=show_progress)
     for step in 2:g.n_steps+1
         for l in 1:n_layers
-            I_hist = J * all_lambda_r[max(1, step-g.delay_steps+1-k_length):step-g.delay_steps, l, :] * F[l, :, :] # shape (step-g.delay_steps, N) up to (k_length, N)
+            I_hist = J * all_lambda_r[max(1, step-g.delay_steps+1-k_length):step-g.delay_steps, l, :] * transpose(F[l]) # shape (step-g.delay_steps, N) up to (k_length, N)
             Threads.@threads for i in 1:N
                 if is_global
                     h_k[step, l, i] = sum(I_hist[:, i] .* linear_kernels[max(1, k_length-step+g.delay_steps+1):end]) # without resting potential!
@@ -448,7 +474,7 @@ function run_cascade_rate(network_params::ff_params{<:AbstractParameters}, linea
                 end
                 rate[step, l, i] = lerps[l, i](h_k[step, l, i]) # h is relative to resting potential implicitly!
             end
-            all_lambda_r[step, l+1, :] = G[l, :, :] * rate[step, l, :] / N
+            all_lambda_r[step, l+1, :] = G[l] * rate[step, l, :] / N
         end
 
         if step > g.delay_steps
@@ -466,7 +492,7 @@ function run_cascade_rate(network_params::ff_params{<:AbstractParameters}, linea
     tau = hidden_parameters[1].tau_mem
     for layer in 1:n_layers
         u_rest_array = getproperty.(hidden_parameters[layer, :], :u_rest)
-        h_recon[g.delay_steps:end, layer, :] = J * lambda_to_kappa(all_lambda_r[1:end-g.delay_steps+1, layer, :], tau, g) * F[layer, :, :]
+        h_recon[g.delay_steps:end, layer, :] = J * lambda_to_kappa(all_lambda_r[1:end-g.delay_steps+1, layer, :], tau, g) * transpose(F[layer])
         h_recon[:, layer, :] .+= reshape(u_rest_array, (1, N))
     end
 

@@ -24,7 +24,7 @@ function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progres
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
     last_spikes_step = generate_last_spikes(view(h, 1, :, :), hidden_parameters, g) .+ 1 # from individual parameters
     did_spike[1, :, :] = (last_spikes_step .== 1)
-    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l, :, :] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
 
     # Helper arrays
     p_spikes = Array{Float64}(undef, N)
@@ -36,7 +36,7 @@ function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progres
         for l in 1:n_layers
 
             if step > g.delay_steps
-                mul!(I_in, transpose(view(F, l, :, :)), view(all_lambda, step-g.delay_steps, l, :)) # λ_1 is input layer
+                mul!(I_in, F[l], view(all_lambda, step-g.delay_steps, l, :)) # λ_1 is input layer
                 I_in .*= J
             else
                 I_in .= 0
@@ -48,9 +48,9 @@ function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progres
             did_spike[step, l, :] = rand(N) .< p_spikes
             last_spikes_step[l, did_spike[step, l, :]] .= step
 
-            @views mul!(all_lambda[step, l+1, :], G[l, :, :], did_spike[step, l, :])
+            @views mul!(all_lambda[step, l+1, :], G[l], did_spike[step, l, :])
             all_lambda[step, l+1, :] ./= (N*g.dt)
-            # all_lambda[step, l+1, :] = G[l, :, :] * did_spike[step, l, :] / g.dt / N
+            # all_lambda[step, l+1, :] = G[l] * did_spike[step, l, :] / g.dt / N
         end
 
         if step > g.delay_steps
@@ -95,14 +95,12 @@ function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progre
 
     all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * r[1, l, :] / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * r[1, l, :] / N; end # Initialise first time step activity into lambda
 
     I_in = zeros(n_layers, N)
     I_out = zeros(P)
 
     # Reformat some arrays into more efficient shape
-    Fts = [copy(transpose(F[l, :, :])) for l in 1:n_layers] # shape (n_layers, (N, P))
-    Gs = [copy(G[l, :, :]) for l in 1:n_layers] # shape (n_layers, (P, N))
     lambdas = [copy(transpose(all_lambda_r[:, l, :])) for l in 1:n_layers+1] # shape (n_layers+1, (P, T))
 
     # scratch arrays
@@ -119,7 +117,7 @@ function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progre
         # Get synaptic input per layer
         @inbounds for l in 1:n_layers
             if step > g.delay_steps
-                mul!(view(I_in, l, :), Fts[l], view(lambdas[l], :, step-g.delay_steps)) # λ_1 is input layer
+                mul!(view(I_in, l, :), F[l], view(lambdas[l], :, step-g.delay_steps)) # λ_1 is input layer
                 @views I_in[l, :] .*= J
             else
                 @views I_in[l, :] .= 0
@@ -153,7 +151,7 @@ function run_history_dependent_rate(network_params::ff_params{SRM0}; show_progre
 
         # Project activity to lambda space
         @inbounds for l in 1:n_layers
-            @views mul!(lambdas[l+1][:, step], Gs[l], r[step, l, :])
+            @views mul!(lambdas[l+1][:, step], G[l], r[step, l, :])
             @views lambdas[l+1][:, step] ./= N
         end
 
@@ -214,7 +212,7 @@ function run_history_dependent_rate_old(network_params::ff_params{SRM0}; show_pr
 
     all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * r[1, l, :] / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * r[1, l, :] / N; end # Initialise first time step activity into lambda
 
     eta_array_all = eta(age_array, hidden_parameters) # same shape as Q
     # exp_eta_all = exp.(eta_array_all ./ permutedims(stack([getproperty.(hidden_parameters, :delta)]), (3, 1, 2))) # same shape as Q
@@ -232,7 +230,7 @@ function run_history_dependent_rate_old(network_params::ff_params{SRM0}; show_pr
 
         for l in 1:n_layers
             if step > g.delay_steps
-                mul!(I_in, transpose(view(F, l, :, :)), view(all_lambda_r, step-g.delay_steps, l, :)) # λ_1 is input layer
+                mul!(I_in, F[l], view(all_lambda_r, step-g.delay_steps, l, :)) # λ_1 is input layer
                 I_in .*= J
             else
                 I_in .= 0
@@ -254,7 +252,7 @@ function run_history_dependent_rate_old(network_params::ff_params{SRM0}; show_pr
                 r[step, l, i] = ((1 - exps_inst[i])/g.dt) - sum((exps_now .- exps_inst[i]) .* Q[:, l, i])
             end
 
-            @views mul!(all_lambda_r[step, l+1, :], G[l, :, :], r[step, l, :])
+            @views mul!(all_lambda_r[step, l+1, :], G[l], r[step, l, :])
             all_lambda_r[step, l+1, :] ./= N
         end
 

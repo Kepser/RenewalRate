@@ -47,8 +47,7 @@ function eta(s::Number, p::SRM0_parameters)
     if p.abs <= s < p.s_max
         return -p.eta_0*(exp(-(s-p.abs)/p.tau_eta) - p.eta_offset)/(1 - p.eta_offset)
     elseif 0 <= s < p.abs
-        return -Inf # might cause problems but should generally be fine?
-        # return -1000000.0 # ≈ -∞ ; should technically never actually be accessed in simulation with proper implementation...
+        return -Inf
     else
         return 0.0
     end
@@ -61,7 +60,7 @@ function eta(s::AbstractArray, p::AbstractArray{SRM0_parameters})
     if size(s) == size(p)
         return broadcast(eta, s, p) # one to one link between s and p
     else
-        return stack(broadcast(eta, [s], p)) # evaluate for all s for all p. stack converts from (a x b) Matrix{(c) Vector{}} to (c x a x b) Vector
+        return stack(broadcast(eta, [s], p)) # evaluate for all s for all p. stack converts from (a x b) Matrix{(c) Vector{}} to (c x a x b) Array
     end
 end
 

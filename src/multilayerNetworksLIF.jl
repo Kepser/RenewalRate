@@ -28,7 +28,7 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
     last_spikes_step = reshape(generate_last_spikes(vcat(h[1, :, :]...), vcat(hidden_parameters...), g), size(h[1, :, :])) .+ 1 # from individual parameters
     # last_spikes_step = reshape(generate_last_spikes(h[1, 1, 1], N, hidden_parameters[1, 1], g), (1, N)) .+ 1 # all same parameters
     did_spike[1, :, :] = (last_spikes_step .== 1)
-    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l, :, :] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
 
     p_spikes = Array{Float64}(undef, N)
     I_in = zeros(N)
@@ -42,7 +42,7 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
             I_in = zeros(N)
             
             if step > g.delay_steps
-                I_in = J * F[l, :, :]' * all_lambda[step-g.delay_steps, l, :] # λ_1 is input layer
+                I_in = J * F[l] * all_lambda[step-g.delay_steps, l, :] # λ_1 is input layer
             end # else: I_in = 0 (holds by default)
 
             h[step, l, :] = broadcast(update_potential, h[step-1, l, :], I_in, hidden_parameters[l, :], [g])
@@ -58,7 +58,7 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
             did_spike[step, l, :] = rand(N) .< p_spikes
             last_spikes_step[l, did_spike[step, l, :]] .= step
 
-            all_lambda[step, l+1, :] = G[l, :, :] * did_spike[step, l, :] / g.dt / N
+            all_lambda[step, l+1, :] = G[l] * did_spike[step, l, :] / g.dt / N
             
             # u[step, l, :] = h[step, l, :] .+ eta((step .- last_spikes_step[l, :])*step_multiplier, h_hat[l, :], hidden_parameters[l, :])
         end
@@ -86,7 +86,7 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
     @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
     u_LIF = Array{Float64}(undef, g.n_steps+1, n_layers, N)
-    u_LIF[1, :, :] = getproperty.(hidden_parameters, :u_rest)
+    u_LIF[1] = getproperty.(hidden_parameters, :u_rest)
     
     h_out = Array{Float64}(undef, g.n_steps+1, P)
     h_out[1, :] .= out_parameters.u_rest
@@ -96,8 +96,8 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
 
     did_spike = zeros(Bool, g.n_steps+1, n_layers, N)
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
-    last_spikes_step = reshape(generate_last_spikes(vcat(u_LIF[1, :, :]...), vcat(hidden_parameters...), g), size(u_LIF[1, :, :])) .+ 1 # from individual parameters
-    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l, :, :] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
+    last_spikes_step = reshape(generate_last_spikes(vcat(u_LIF[1]...), vcat(hidden_parameters...), g), size(u_LIF[1])) .+ 1 # from individual parameters
+    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
 
     did_spike[1, :, :] = (last_spikes_step .== 1)
     p_spikes = Array{Float64}(undef, N)
@@ -117,7 +117,7 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
             I_in = zeros(N)
             
             if step > g.delay_steps
-                I_in = J * F[l, :, :]' * all_lambda[step-g.delay_steps, l, :] # λ_1 is input layer
+                I_in = J * F[l] * all_lambda[step-g.delay_steps, l, :] # λ_1 is input layer
             end # else: I_in = 0 (holds by default)
 
             can_update = (step .- last_spikes_step[l, :])*g.dt .> getproperty.(hidden_parameters[l, :], :abs)
@@ -130,7 +130,7 @@ function run_spiking_alt(network_params::ff_params{<:AbstractLIF}; seed=nothing,
 
             u_LIF[step, l, did_spike[step, l, :]] .= getproperty.(hidden_parameters[l, did_spike[step, l, :]], :u_reset) 
 
-            all_lambda[step, l+1, :] = G[l, :, :] * did_spike[step, l, :] / g.dt / N
+            all_lambda[step, l+1, :] = G[l] * did_spike[step, l, :] / g.dt / N
         end
 
         if step > g.delay_steps
@@ -179,7 +179,7 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
 
     all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
-    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l, :, :] * r[1, l, :] / N; end # Initialise first time step activity into lambda
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * r[1, l, :] / N; end # Initialise first time step activity into lambda
 
     eta_array_all = eta(age_array, getproperty.(hidden_parameters, :u_reset) .+ 1.0, hidden_parameters) # unscaled, as scale is step-dependent; same shape as Q
     
@@ -195,7 +195,7 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
             I_in = zeros(N)
 
             if step > g.delay_steps
-                I_in = J * F[l, :, :]' * all_lambda_r[step-g.delay_steps, l, :] # λ_1 is input layer
+                I_in = J * F[l] * all_lambda_r[step-g.delay_steps, l, :] # λ_1 is input layer
             end # else: I = 0 (set as default)
 
             # Step 1: Update potential
@@ -226,7 +226,7 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
                 r[step, l, i] = ((1 - exps_inst[i])/g.dt) - sum((exps_now .- exps_inst[i]) .* Q[:, l, i])
             end
 
-            all_lambda_r[step, l+1, :] = G[l, :, :] * r[step, l, :] / N
+            all_lambda_r[step, l+1, :] = G[l] * r[step, l, :] / N
         end
 
         if step > g.delay_steps

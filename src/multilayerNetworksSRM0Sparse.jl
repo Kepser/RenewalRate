@@ -6,7 +6,7 @@
 
 struct ff_params_sparse{T<:AbstractParameters}
     W_in::Array{Float64, 2} # incoming weights, N x P
-    W::Array{Float64, 3} # layer-to-layer weights, n_layers-1 x N x N
+    W::Vector{Array{Float64, 2}} # layer-to-layer weights, (n_layers-1, (N x N))
     W_out::Array{Float64, 2} # outgoing weights, P x N
     lambda_in::Array{Float64, 2} # n_steps+1 x P
     
@@ -20,12 +20,14 @@ struct ff_params_sparse{T<:AbstractParameters}
     n_layers::Int # number of hidden layers
 
     # Array assertions and size inference
-    function ff_params_sparse{T}(W_in::AbstractArray{<:Number, 2}, W::AbstractArray{<:Number, 3}, W_out::AbstractArray{<:Number, 2},
+    function ff_params_sparse{T}(W_in::AbstractArray{<:Number, 2}, W::AbstractVector{<:AbstractArray{<:Number, 2}}, W_out::AbstractArray{<:Number, 2},
                               lambda_in::AbstractArray{<:Number, 2}, hidden_parameters::AbstractArray{T, 2},
                               out_parameters::T, g::global_parameters) where T<:AbstractParameters
-        (size(W, 2) == size(W, 3)) || throw(ArgumentError("W must be of size (n_layers-1, N, N). Found $(size(W))."))
-        n_layers, N, _ = size(W)
-        n_layers += 1
+        !isempty(W) || throw(ArgumentError("W cannot be empty!"))
+        all(size.(W, 1) .== size.(W, 2)) || throw(ArgumentError("W must be a square matrix per layer!"))
+        all(A -> size(A) == size(W[1]), W) || throw(ArgumentError("W must have same shape for each layer!"))
+        n_layers = length(W) + 1
+        N, _ = size(W[1])
         (reverse(size(W_in)) == size(W_out) && size(W_in, 1) == N) || throw(ArgumentError("W_in and W_out must be of sizes (P, N) and (N, P), respectively. Found W_in=$(size(W_in)), W_out=$(size(W_out))."))
         _, P = size(W_in)
 
@@ -49,18 +51,18 @@ function generate_ff_params_sparse(::Type{SRM0}, N::Int, P::Int, K::Int, n_layer
     !isnothing(seed) && Random.seed!(seed)
 
     # Create full matrix from low-rank parts 
-    W_in = copy(F[1, :, :]')
-    W_out = G[end, :, :] .* (J * sqrt(P) / K) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
-    W = Array{Float64}(undef, n_layers-1, N, N)
+    W_in = copy(F[1])
+    W_out = copy(G[end]) .* (J * sqrt(P) / K) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+    W = [Array{Float64}(undef, N, N) for _ in 1:n_layers-1]
 
     # Sparsify by dropping exactly N-K incoming connections per neuron 
     all_indices = collect(1:N)
     for layer in 1:n_layers-1
-        W[layer, :, :] = J * F[layer+1, :, :]' * G[layer, :, :] / K # Include scaling of J explicitly. Normalised by K, not N!
+        W[layer] = J * F[layer+1] * G[layer] / K # Include scaling of J explicitly. Normalised by K, not N!
         
         for i in 1:N
             dropped_connections = sample(all_indices, max(0, N-K), replace=false)
-            W[layer, i, dropped_connections] .= 0
+            W[layer][i, dropped_connections] .= 0
         end
     end
     # also sparsify output weights
@@ -115,7 +117,7 @@ function run_spiking(network_params::ff_params_sparse{SRM0}; seed=nothing, show_
                 if l == 1
                     mul!(I_in, W_in, view(lambda_in, step-g.delay_steps, :))
                 else
-                    mul!(I_in, view(W, l-1, :, :), view(did_spike, step-g.delay_steps, l-1, :))
+                    mul!(I_in, W[l-1], view(did_spike, step-g.delay_steps, l-1, :))
                     I_in ./= g.dt
                 end
             else
@@ -198,7 +200,7 @@ function run_history_dependent_rate(network_params::ff_params_sparse{SRM0}; show
                 if l == 1
                     mul!(I_in, W_in, view(lambda_in, step-g.delay_steps, :))
                 else
-                    mul!(I_in, view(W, l-1, :, :), view(r, step-g.delay_steps, l-1, :))
+                    mul!(I_in, W[l-1], view(r, step-g.delay_steps, l-1, :))
                 end
             else
                 I_in .= 0
