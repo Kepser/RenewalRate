@@ -334,7 +334,7 @@ function fit_optimized_rate(network_params_train::Union{ff_params{T}, Nothing}; 
     ## Calculate I_in_all (X) and h_target (y)
     I_in_all = zeros(g_train.n_steps+1, n_layers, N)
     for l in 1:n_layers
-        I_in_all[1+g_train.delay_steps:end, l, :] = network_params_train.J * network_params_train.F[l] * all_lambda_hdr[1:g_train.n_steps+1-g_train.delay_steps, l, :] # λ_1 is input layer
+        I_in_all[1+g_train.delay_steps:end, l, :] = network_params_train.J * all_lambda_hdr[1:g_train.n_steps+1-g_train.delay_steps, l, :] * transpose(network_params_train.F[l]) 
     end 
     h_target = calculate_target_potential(I_in_all, rate_hdr, DEFAULT_H_RANGE, network_params_train.hidden_parameters, g_train, show_progress=show_progress)
 
