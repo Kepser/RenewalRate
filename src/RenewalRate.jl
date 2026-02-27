@@ -95,6 +95,7 @@ export
 include("functions.jl")
 include("functionsSRM0.jl")
 include("functionsLIF.jl")
+include("functionsAbstract.jl")
 include("input.jl")
 
 # Single neuron (homogeneous network)
@@ -110,7 +111,7 @@ include("multilayerNetworksSRM0Sparse.jl")
 
 # LIF
 include("multilayerNetworksLIF.jl")
-# include("multilayerNetworksLIFOnline.jl")
+include("multilayerNetworksLIFOnline.jl")
 
 # Kernel fitting
 include("kernelFitting.jl")

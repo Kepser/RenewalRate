@@ -2,6 +2,7 @@ using RenewalRate
 import Random
 using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
+using ProgressMeter
 
 
 ########################
@@ -20,10 +21,8 @@ function get_stats(values::AbstractArray{Float64}, values_out::AbstractArray{Flo
     return [μ..., μ_out], [σ..., σ_out]
 end
 
-function run_many_multistep(N::Int, P::Int, n_layers::Int, n_samples::Int, g::global_parameters; show_progress=false, POD_ID::Int=1, use_checkpoints::Bool=false)
+function run_many_multistep(N::Int, P::Int, n_layers::Int, n_samples::Int, g::global_parameters, global_kernel::AbstractVector; show_progress=false, POD_ID::Int=1)
     # n_samples is the number of different connectivities (and external inputs) that get sampled.
-
-    @warn timestamp("Checkpoints currently not implemented yet!")
 
     # progress options: [:samples, :trials, :all] or none
     show_sample_progress = (show_progress == :samples)
@@ -52,8 +51,8 @@ function run_many_multistep(N::Int, P::Int, n_layers::Int, n_samples::Int, g::gl
         external_input = generate_multistep_input(P, g, onset_time=10.0, step_duration=50.0, seed=sample_seed)
         network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=10, J=1.08, g=g, seed=sample_seed)
         
-        MSE_total_gr, MSE_total_out_gr, MSE_total_cr, MSE_total_out_cr, MSE_total_cro, MSE_total_out_cro, MSE_total_ln, MSE_total_out_ln, FRs, FRgr, FRcr, FRcro, FRln, normalisation_consts, normalisation_consts_out = run_spiking_vs_history_dependent_rate_vs_ordinary_rate(network_params, seed=trial_seed, show_progress=show_rate_progress, tau=6.0)
-
+        MSE_total_hdr, MSE_total_out_hdr, MSE_total_or, MSE_total_out_or, FRs, FRhdr, FRor, var_h_s, var_h_out_s = run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params, global_kernel, seed=trial_seed, show_progress=show_rate_progress)
+        
         all_values_by_method = Dict(
             :s => Dict(
                 :vars => [var_h_s, var_h_out_s],
@@ -62,20 +61,14 @@ function run_many_multistep(N::Int, P::Int, n_layers::Int, n_samples::Int, g::gl
             :hdr => Dict(
                 :MSE => [MSE_total_hdr, MSE_total_out_hdr],
                 :NMSE => [MSE_total_hdr ./ var_h_s, MSE_total_out_hdr ./ var_h_out_s],
-                :RMSE => [sqrt.(MSE_total_hdr), sqrt.(MSE_total_out_hdr)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
+                :RMSE_single => [sqrt.(MSE_total_hdr), sqrt.(MSE_total_out_hdr)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
                 :FR => [FRhdr]
             ),
             :or => Dict(
                 :MSE => [MSE_total_or, MSE_total_out_or],
                 :NMSE => [MSE_total_or ./ var_h_s, MSE_total_out_or ./ var_h_out_s],
-                :RMSE => [sqrt.(MSE_total_or), sqrt.(MSE_total_out_or)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
+                :RMSE_single => [sqrt.(MSE_total_or), sqrt.(MSE_total_out_or)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
                 :FR => [FRor]
-            )
-            :or => Dict(
-                :MSE => [MSE_total_oro, MSE_total_out_oro],
-                :NMSE => [MSE_total_oro ./ var_h_s, MSE_total_out_oro ./ var_h_out_s],
-                :RMSE => [sqrt.(MSE_total_oro), sqrt.(MSE_total_out_oro)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
-                :FR => [FRoro]
             )
         )
         # Compute stats per metric per method and save μ, σ per layer
@@ -87,6 +80,10 @@ function run_many_multistep(N::Int, P::Int, n_layers::Int, n_samples::Int, g::gl
                 elseif length(values) == 2 # [hidden, output (out)] stats
                     μ, σ = get_stats(values[1], values[2]) # each size (n_layers+1)
                     push!(results, (sample, 1, method, metric, μ, σ))
+
+                    if metric == :MSE # If MSE exists, calculate population RMSE per layer (zero variance by definition)
+                        push!(results, (sample, 1, method, :RMSE, sqrt.(μ), zero(μ)))
+                    end
                 else
                     println("length: $(length(values))")
                     println("size: $(size(values))")

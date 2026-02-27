@@ -2,6 +2,7 @@ using RenewalRate
 import Random
 using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
+using ProgressMeter
 
 
 ########################
@@ -20,10 +21,8 @@ function get_stats(values::AbstractArray{Float64}, values_out::AbstractArray{Flo
     return [μ..., μ_out], [σ..., σ_out]
 end
 
-function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int; g::global_parameters=DEFAULT_GLOBAL_PARAMETERS, show_progress=false, POD_ID::Int=1, use_checkpoints::Bool=false)
+function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int, g::global_parameters, global_kernel::AbstractVector; show_progress=false, POD_ID::Int=1)
     # n_samples is the number of different connectivities (and external inputs) that get sampled.
-
-    @warn timestamp("Checkpoints currently not implemented yet!")
 
     # progress options: [:samples, :trials, :all] or none
     show_sample_progress = (show_progress == :samples)
@@ -41,9 +40,6 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int; g::glo
     sample_progress = Progress(n_samples, showspeed=true, desc="Sample:", enabled=show_sample_progress)
     update!(sample_progress, force=true) # force show start of progress bar
 
-    all_method_symbols = [:gr, :cr, :cro, :ln, :MSEs]
-    n_methods = length(all_method_symbols)
-
     worker_string = join(["pod_", lpad(string(POD_ID), 3, '0'), "worker_", lpad(string(myid()), 3, '0')])
     for sample in 1:n_samples
         sample_string = join(["_sample_", lpad(string(sample), 3, '0')])
@@ -55,35 +51,23 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int; g::glo
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
         network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
         
-        MSE_total_gr, MSE_total_out_gr, MSE_total_cr, MSE_total_out_cr, MSE_total_cro, MSE_total_out_cro, MSE_total_ln, MSE_total_out_ln, FRs, FRgr, FRcr, FRcro, FRln, normalisation_consts, normalisation_consts_out = run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online(network_params, seed=trial_seed, show_progress=show_rate_progress, tau=6.0, linearisation_fraction=1.4)
-
+        MSE_total_hdr, MSE_total_out_hdr, MSE_total_ln, MSE_total_out_ln, FRs, FRhdr, FRln, var_h_s, var_h_out_s = run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params, global_kernel, seed=trial_seed, show_progress=show_rate_progress)
+        
         all_values_by_method = Dict(
             :s => Dict(
-                :vars => [normalisation_consts, normalisation_consts_out],
+                :vars => [var_h_s, var_h_out_s],
                 :FR => [FRs]
             ),
-            :gr => Dict(
-                :MSE => [MSE_total_gr, MSE_total_out_gr],
-                :NMSE => [MSE_total_gr ./ normalisation_consts, MSE_total_out_gr ./ normalisation_consts_out],
-                :RMSE => [sqrt.(MSE_total_gr), sqrt.(MSE_total_out_gr)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
-                :FR => [FRgr]
-            ),
-            :cr => Dict(
-                :MSE => [MSE_total_cr, MSE_total_out_cr],
-                :NMSE => [MSE_total_cr ./ normalisation_consts, MSE_total_out_cr ./ normalisation_consts_out],
-                :RMSE => [sqrt.(MSE_total_cr), sqrt.(MSE_total_out_cr)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
-                :FR => [FRcr]
-            ),
-            :cro => Dict(
-                :MSE => [MSE_total_cro, MSE_total_out_cro],
-                :NMSE => [MSE_total_cro ./ normalisation_consts, MSE_total_out_cro ./ normalisation_consts_out],
-                :RMSE => [sqrt.(MSE_total_cro), sqrt.(MSE_total_out_cro)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
-                :FR => [FRcro]
+            :hdr => Dict(
+                :MSE => [MSE_total_hdr, MSE_total_out_hdr],
+                :NMSE => [MSE_total_hdr ./ var_h_s, MSE_total_out_hdr ./ var_h_out_s],
+                :RMSE_single => [sqrt.(MSE_total_hdr), sqrt.(MSE_total_out_hdr)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
+                :FR => [FRhdr]
             ),
             :ln => Dict(
                 :MSE => [MSE_total_ln, MSE_total_out_ln],
-                :NMSE => [MSE_total_ln ./ normalisation_consts, MSE_total_out_ln ./ normalisation_consts_out],
-                :RMSE => [sqrt.(MSE_total_ln), sqrt.(MSE_total_out_ln)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
+                :NMSE => [MSE_total_ln ./ var_h_s, MSE_total_out_ln ./ var_h_out_s],
+                :RMSE_single => [sqrt.(MSE_total_ln), sqrt.(MSE_total_out_ln)], # NOTE: this is RMSE per neuron ≠ RMSE over population!
                 :FR => [FRln]
             )
         )
@@ -96,6 +80,10 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int; g::glo
                 elseif length(values) == 2 # [hidden, output (out)] stats
                     μ, σ = get_stats(values[1], values[2]) # each size (n_layers+1)
                     push!(results, (sample, 1, method, metric, μ, σ))
+
+                    if metric == :MSE # If MSE exists, calculate population RMSE per layer (zero variance by definition)
+                        push!(results, (sample, 1, method, :RMSE, sqrt.(μ), zero(μ)))
+                    end
                 else
                     println("length: $(length(values))")
                     println("size: $(size(values))")

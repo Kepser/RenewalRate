@@ -1,3 +1,5 @@
+# Run spiking, hdr and good performing compared rate for varying network sizes 
+
 using Distributed
 
 ###################
@@ -15,25 +17,21 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
 # Initialise all workers #
 ##########################
 
-# Activate environment for all workers
-@everywhere begin
-    using Pkg
-    Pkg.activate(@__DIR__)
-    Pkg.instantiate()
-end
-
 # Package imports and function definitions for all workers
 @everywhere begin
     using RenewalRate
     using JLD2
     using DataFrames
 
+    include("./manyGaussianOnline.jl")
+
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
     import Dates: format, now
     timestamp(msg::String) = format(now(), "[dd u-HH:MM:SS]") * " " * msg
 
-    sim_path = "../simulations/gaussian/"
+    sim_path = "../simulations/gaussian_scaling/"
+    kernel_file = "../simulations/global_kernel/trained_global_kernel.jld2"
     POD_ID = parse(Int, ENV["POD_INDEX"])
 
     function run_over_array_and_save(PN_array::AbstractArray,
@@ -42,6 +40,8 @@ end
         workerid = myid()
 
         @debug timestamp("Running worker $workerid...")
+        
+        global_kernel = load(kernel_file)["global_kernel"]
 
         for i_sim in 1:n_sims
             P = PN_array[i_sim].P
@@ -49,15 +49,13 @@ end
 
             output_path = sim_path * "pod_$(POD_ID)_gaussian_P$(P)_worker_$workerid.jld2"
             if isfile(output_path) # Check if this simulation was already done
-                @debug timestamp("File $output_file already exists! Skipping...")
+                @debug timestamp("File $output_path already exists! Skipping...")
                 continue
             end
 
             @debug timestamp("Starting P=$P, N=$N for worker $workerid...")
 
-            use_checkpoints = (N ≥ 8000) # small simulations dont need checkpoints
-
-            worker_output = run_many_gaussian(N, P, n_layers, n_seeds, g=g, show_progress=false, POD_ID=POD_ID, use_checkpoints=use_checkpoints)
+            worker_output = run_many_gaussian(N, P, n_layers, n_seeds, g, global_kernel, show_progress=false, POD_ID=POD_ID)
 
             jldsave(output_path,
                     worker_output=worker_output,
@@ -149,7 +147,7 @@ function combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
         for method in unique(combined_output.method), metric in unique(combined_output.metric)
             subdf = combined_output[(combined_output.method .== method) .&& (combined_output.metric .== metric), :] # length (n_samples,)
 
-            size(subdf, 1) == 0 && continue # Not all method-metric combinations exists, so some will be empty.
+            size(subdf, 1) == 0 && continue # Not all method-metric combinations exists; empty ones are skipped
 
             mean_per_layer = mean(subdf.mean) # shape (n_layers+1,) or (n_layers,)  # no need to specify dims as subdf.mean is vector of vector
             std_per_layer_sample = std(subdf.mean) # same shape

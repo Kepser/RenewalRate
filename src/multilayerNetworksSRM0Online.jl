@@ -139,6 +139,9 @@ end
 function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params::ff_params{SRM0}, linear_kernels::AbstractArray; seed=nothing, show_progress::Bool=false, output_all::Bool=false)
     # runs both the spiking network and two rate networks (HDR + cascade) simultaneously without storing trajectories
     
+    # Unpack variables
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
+    
     # Argument checking
     ndims(linear_kernels) ∈ [1, 3] || throw(ArgumentError("linear_kernels must be either 1D (global) or 3D (per-neuron)!"))
     is_global = ndims(linear_kernels) == 1
@@ -147,8 +150,6 @@ function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params:
     if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
-    # Unpack variables
-    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
     CI = CartesianIndices((n_layers, N)) # iterator over all neurons
     ############################

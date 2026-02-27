@@ -169,22 +169,68 @@ function f!(output::AbstractArray, u::AbstractArray, p::AbstractArray{<:Abstract
 end
 
 
+function generate_S_stat!(out::AbstractArray{Float64, 1}, h0::Number, p::AbstractLIF, g::global_parameters)
+    # Generate stationary survival distribution and write to `out` starting 0 delay,
+    # such that `out[k] = S(k-1) = exp[-sum_{m'=1}^{k-1} f(η(m'Δt) + h0)Δt]`
+    #
+    # Note: for k > k_max this could be optimised using rho0 = f(h0).
+    # but this is not done here as this is rarely needed.
+
+    step_multiplier = isa(p, LIF_parameters_discrete) ? 1 : g.dt # either Int or Float64
+
+    # Compute sum, initialise at m=0
+    integral = 0.0 # integral(m)
+    out[1] = 1.0 # by definition
+    n_max = length(out)
+
+    for k in 1:n_max-1
+        age = k*step_multiplier
+        rho = f(eta(age, h0, p) + h0, p)
+        integral += rho * g.dt # adds term m'=m to integral
+
+        out[k+1] = exp(-integral)
+    end
+    return out
+end
+function generate_S_stat(h0::Number, p::AbstractLIF, g::global_parameters; output_size::Union{Nothing, Int}=nothing)
+    if isnothing(output_size) # default=k_max
+        output_size = isa(p, LIF_parameters_discrete) ? p.k_max : Int(p.s_max / g.dt)
+    end
+
+    output = Array{Float64}(undef, output_size) # allocate output array of size output_size
+    return generate_S_stat!(output, h0, p, g)
+end
+
+
 function gain(h0::Number, p::AbstractLIF, g::global_parameters)
-    # Gain function based on the proper discrete normalisation equation, derived from discrete spiking statistics
-    # buffer_size = k_max - 1
+    # Gain function based on the proper discrete normalisation equation, derived from discrete spiking statistics.
+    # Specifically, gain(h0) = 1/<ISI> where
+    # <ISI> = sum_{m=0}^{k_max-2} S(m)Δt + S(k_max-1)Δt / (1 - exp(-f(h0)Δt))
+    # and
+    # integral(m) = sum_{m'=1}^m f(η(m'Δt) + h0)Δt
+    # S(m) = exp[-integral(m)]
+    # where the tail term with k_max-1 comes from the finite refractory kernel (η(k_max Δt) = 0)
+
+    # Get buffer size
     buffer_size = isa(p, LIF_parameters_discrete) ? (p.k_max-1) : (Int(p.s_max / g.dt) - 1)
     step_multiplier = isa(p, LIF_parameters_discrete) ? 1 : g.dt # either Int or Float64
-    age_array = (1:buffer_size)*step_multiplier
-    all_rho = f(eta(age_array, h0, p) .+ h0, p)
+    
+    # Compute sum, initialise at m=0
+    integral = 0.0 # integral(m)
+    sum_S = 1.0    # sum_S(m) = sum_{m=0}^k exp(-integral(m))
 
-    ints = zeros(Float64, length(age_array)+1) # padded with zero for m=0
-    ints[2:end] = cumsum(all_rho)*g.dt
+    for age in (1:buffer_size-1)*step_multiplier # k from 1 to k_max-2
+        rho = f(eta(age, h0, p) + h0, p)
+        integral += rho * g.dt # adds term m'=m to integral
 
-    S_stat = exp.(-ints) # stationary distribution for h=h0, from S(0) to S(k_max-1)
-    denominator = sum(S_stat[1:end-1])*g.dt + (S_stat[end] * g.dt) / (1 - exp(-f(h0, p)*g.dt))
-    activity = 1/denominator
+        sum_S += exp(-integral) # adds term m=k to sum_S
+    end
+    # Compute tail term (=sum from k_max-1 to ∞)
+    integral += f(eta(buffer_size*step_multiplier, h0, p) + h0, p)*g.dt
+    S_tail = exp(-integral) / (1 - exp(-f(h0, p) * g.dt))
 
-    return activity # in kHz
+    denominator = g.dt*(sum_S + S_tail)
+    return 1 / denominator
 end
 # broadcasting
 function gain(h0::Number, p::AbstractArray{<:AbstractLIF}, g::global_parameters)
@@ -195,57 +241,6 @@ function gain(h0::AbstractArray, p::AbstractLIF, g::global_parameters)
 end
 function gain(h0::AbstractArray, p::AbstractArray{<:AbstractLIF}, g::global_parameters)
     return broadcast(gain, h0, p, g)
-end
-
-
-# Function to initialise last spiking times
-function generate_last_spikes(h0::Number, N::Int, p::AbstractLIF, g::global_parameters, rng::Random.AbstractRNG=Random.default_rng())
-    # Sample from distribution of last spike times in stationary case, according to:
-    # P(last spike at -s) = P(spike at -s)*P(no spike in [-s, 0)) = <v>*S(0|-s)*dt
-    
-    # buffer_size = k_max - 1
-    buffer_size = isa(p, LIF_parameters_discrete) ? (p.k_max-1) : (Int(p.s_max / g.dt) - 1)
-    step_multiplier = isa(p, LIF_parameters_discrete) ? 1 : g.dt # either Int or Float64
-    age_array = (1:buffer_size)*step_multiplier
-    all_rho = f(eta(age_array, h0, p) .+ h0, p)
-
-    ints = zeros(Float64, length(age_array)+1) # padded with zero for m=0
-    ints[2:end] = cumsum(all_rho)*g.dt
-    S_stat = exp.(-ints) # stationary distribution for h=h0, from S(0) to S(k_max-1)
-
-    all_probs = S_stat * gain(h0, p, g) * g.dt
-
-    # Replace entry at k_max-1 with all entries from k_max-1 to infinity
-    all_probs[end] = 1 - sum(all_probs[1:end-1])
-
-    # Take N samples from distribution
-    return -sample(rng, 0:buffer_size, Weights(all_probs), N) # returns values from 0 to -(k_max-1)
-end
-# broadcasting
-function generate_last_spikes(h0::Number, p::AbstractArray{<:AbstractLIF}, g::global_parameters, rng::Random.AbstractRNG=Random.default_rng())
-    return vcat(broadcast(generate_last_spikes, h0, 1, p, g, rng)...) # sample once per distribution, and flatten nested array
-end
-function generate_last_spikes(h0::AbstractArray, p::AbstractArray{<:AbstractLIF}, g::global_parameters, rng::Random.AbstractRNG=Random.default_rng())
-    return vcat(broadcast(generate_last_spikes, h0, 1, p, g, rng)...) # sample once per distribution, and flatten nested array
-end
-
-function initialise_Q(h0::Number, r0::Number, buffer_size::Int, p::AbstractLIF, g::global_parameters)
-    # NOTE: ASSUMES THAT r0 = gain(h0)!!! (For computational gain with broadcasting)
-    # buffer_size = k_max - 1
-    # Calculates Q(m|0) = A S(m-1|0) for m=1 to m=k_max-1
-
-    step_multiplier = isa(p, LIF_parameters_discrete) ? 1 : g.dt # either Int or Float64
-    age_array = (1:buffer_size-1)*step_multiplier # at k_max is not needed as eta(k_max)=0
-    all_rho = f(eta(age_array, h0, p) .+ h0, p) # from m=1 to m=k_max-1
-    
-    ints = zeros(Float64, length(age_array)+1) # padded with zero for S(0)
-    ints[2:end] = cumsum(all_rho)*g.dt
-    S_stat = exp.(-ints) # stationary distribution for h=h0, from S(0) to S(k_max-2)
-
-    return S_stat * r0 # dt no longer included!
-end
-function initialise_Q(h0::AbstractArray, r0::AbstractArray, buffer_size::Int, p::AbstractArray{<:AbstractLIF}, g::global_parameters)
-    return stack(broadcast(initialise_Q, h0, r0, buffer_size, p, g)) # stack converts from (a x b) Matrix{(c) Vector{}} to (c x a x b) Vector
 end
 
 function estimate_linear_response(I0::Number, dI::Number, p::AbstractLIF, g::global_parameters)

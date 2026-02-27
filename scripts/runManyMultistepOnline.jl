@@ -15,43 +15,48 @@ println("Initialising $N_WORKERS workers with $N_SEEDS_PER_WORKER seeds per work
 # Initialise all workers #
 ##########################
 
-# Activate environment for all workers
-@everywhere begin
-    using Pkg
-    Pkg.activate(@__DIR__)
-    Pkg.instantiate()
-end
-
 # Package imports and function definitions for all workers
 @everywhere begin
     using RenewalRate
+    using RenewalRate: exp_base
     using JLD2
     using DataFrames
+    
+    include("./manyMultistepOnline.jl")
 
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
     import Dates: format, now
     timestamp(msg::String) = format(now(), "[dd u-HH:MM:SS]") * " " * msg
 
-    sim_path = "../simulations/multistep/"
+    sim_path = "../simulations/multistep_scaling/"
 
-    function run_over_array_and_save(P_array::AbstractArray, N_array::AbstractArray,
+    function run_over_array_and_save(PN_array::AbstractArray,
                                      n_layers::Int, n_seeds::Int, g::global_parameters)
-        length(P_array) == length(N_array) || throw(ArgumentError("P_array, N_array must be of the same length!"))
-        n_P = length(P_array)
+        n_sims = length(PN_array)
         workerid = myid()
 
         @debug timestamp("Running worker $workerid...")
 
-        for i_P in 1:n_P
-            P = P_array[i_P]
-            N = N_array[i_P]
+        kernel_length = min(200, g.n_steps+1)
+        ordinary_kernel = exp_base(g.dt*range(0, kernel_length-1), 10.0, normalise=false) ./ 10.0 # kernel corresponding to low-pass with membrane time constant (10ms)
+        # no need to reverse kernel for online implementation
+
+        for i_sim in 1:n_sims
+            P = PN_array[i_sim].P
+            N = PN_array[i_sim].N
+
+            output_path = sim_path * "multistep_P$P" * "_worker_$workerid.jld2"
 
             @debug timestamp("Starting P=$P, N=$N for worker $workerid...")
+            if isfile(output_path) # Check if this simulation was already done
+                @debug timestamp("File $output_path already exists! Skipping...")
+                continue
+            end
 
-            worker_output = run_many_multistep(N, P, n_layers, n_seeds, g=g, show_progress=false)
+            worker_output = run_many_multistep(N, P, n_layers, n_seeds, g, ordinary_kernel, show_progress=false)
 
-            jldsave(sim_path * "multistep_P$P" * "_worker_$workerid.jld2",
+            jldsave(output_path,
                     worker_output=worker_output,
                     g=g)
         end
@@ -65,13 +70,17 @@ if !isdir(sim_path)
     mkdir(sim_path)
 end
 
-# Each worker runs the same simulations (same P_array, N_array, etc.) but with different seeds
-# P_array = [5, 10, 20, 40, 60, 80]
-P_array = [80, 60, 40, 20, 10, 5] # start with largest to test if system can handle it
-N_array = P_array.^3
-n_layers = 1
+# Each worker runs the same simulations (same PN_array, etc.) but with different seeds
+PN_array = [
+    (P=80, N=512000), # start with largest to test if system can handle it
+    (P=60, N=216000),
+    (P=40, N= 64000),
+    (P=20, N=  8000),
+    (P=10, N=  1000),
+    (P= 5, N=   125)
+] # following N = P^3
 
-n_P = length(P_array)
+n_layers = 1
 
 g = global_parameters(
     dt = 1.0,   # ms
@@ -85,31 +94,36 @@ g = global_parameters(
 
 @info timestamp("Starting workers...")
 @sync @distributed for i_worker in 1:N_WORKERS
-    run_over_array_and_save(P_array, N_array, n_layers, N_SEEDS_PER_WORKER, g)
+    run_over_array_and_save(PN_array, n_layers, N_SEEDS_PER_WORKER, g)
 end
 
 #####################################
 # Combine outputs into one new file #
 #####################################
-function combine_output_and_save(P_array, N_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
+function combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
     @info timestamp("Combining results...")
 
-    summary_output = DataFrame(P = Int[],
-                            N = Int[],
-                            method = Symbol[],
-                            NMSE_mean = Vector{Float64}[],
-                            NMSE_std_sample = Vector{Float64}[], # mean across neurons -> std. across samples
-                            NMSE_std_all = Vector{Float64}[]) # std. across neurons, samples (effectively all pooled)
+    summary_output = DataFrame(
+        P = Int[],
+        N = Int[],
+        method = Symbol[],
+        metric = Symbol[],
+        mean = Vector{Float64}[],
+        std_sample = Vector{Float64}[], # mean across neurons -> std. across samples
+        std_all = Vector{Float64}[] # std. across neurons, samples (effectively all pooled)
+    )
 
-    for (i_P, P) in enumerate(P_array)
-        N = N_array[i_P]
+    n_sims = length(PN_array)
+    for i_sim in 1:n_sims
+        P = PN_array[i_sim].P
+        N = PN_array[i_sim].N
 
         @debug timestamp("Combining results for P=$P, N=$N..." )
 
         combined_output = DataFrame() # structure will be automatically inherited from workers
         for workerid in 2:N_WORKERS+1
             data = load(sim_path * "multistep_P$P" * "_worker_$workerid.jld2")
-            worker_output = data["worker_output"] # dataframe: sample | method | NMSE_mean | NMSE_std
+            worker_output = data["worker_output"] # dataframe: sample | method | metric | mean | std
 
             worker_output.sample .+= (workerid-2)*(N_SEEDS_PER_WORKER) # global sample id
             combined_output = vcat(combined_output, worker_output)
@@ -119,7 +133,7 @@ function combine_output_and_save(P_array, N_array, N_WORKERS, N_SEEDS_PER_WORKER
         end
 
         @debug begin
-            if allunique(combined_output.NMSE_mean)
+            if allunique(combined_output.mean)
                 msg = timestamp("All workers with P=$P produced unique samples!")
             else
                 msg = timestamp("Warning! Not all unique!")
@@ -130,15 +144,17 @@ function combine_output_and_save(P_array, N_array, N_WORKERS, N_SEEDS_PER_WORKER
         # if desired, save full pooled output here
 
         @debug timestamp("Writing output per method...")
-        for method in unique(combined_output.method)
-            subdf = combined_output[combined_output.method .== method, :] # length (n_samples,)
+        for method in unique(combined_output.method), metric in unique(combined_output.metric)
+            subdf = combined_output[(combined_output.method .== method) .&& (combined_output.metric .== metric), :] # length (n_samples,)
 
-            NMSE_means = mean(subdf.NMSE_mean) # shape (n_layers+1,) as this is vector of vector
-            NMSE_stds_sample = std(subdf.NMSE_mean)
-            NMSE_stds_all = sqrt.(mean((x -> x .^ 2).(subdf.NMSE_std)) .+ var(subdf.NMSE_mean))  # using law of total variance
+            size(subdf, 1) == 0 && continue # Not all method-metric combinations exists; empty ones are skipped
+
+            mean_per_layer = mean(subdf.mean) # shape (n_layers+1,) or (n_layers,)  # no need to specify dims as subdf.mean is vector of vector
+            std_per_layer_sample = std(subdf.mean) # same shape
+            std_per_layer_all = sqrt.(mean((x -> x .^ 2).(subdf.std)) .+ var(subdf.mean)) # same shape  # using law of total variance
 
             # add to output dataframe
-            push!(summary_output, (P, N, method, NMSE_means, NMSE_stds_sample, NMSE_stds_all))
+            push!(summary_output, (P, N, method, metric, mean_per_layer, std_per_layer_sample, std_per_layer_all))
         end
     end
 
@@ -150,4 +166,4 @@ function combine_output_and_save(P_array, N_array, N_WORKERS, N_SEEDS_PER_WORKER
     @info timestamp("Done!")
 end
 
-combine_output_and_save(P_array, N_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
+combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
