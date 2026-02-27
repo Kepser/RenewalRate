@@ -8,7 +8,7 @@ Then normalized to sum to 1.
 - ts: a vector of time points (only its length matters)
 - tau: time constant (same units as dt)
 """
-function exp_base(ts::AbstractVector, tau::Real)
+function exp_base(ts::AbstractVector, tau::Real; normalise::Bool=true)
     n = length(ts)
     dt = ts[2] - ts[1]  # infer dt from ts
     base = zeros(Float64, n)
@@ -16,8 +16,10 @@ function exp_base(ts::AbstractVector, tau::Real)
     @inbounds for i in 2:n
         base[i] = base[i-1] + (dt / tau) * (-base[i-1])
     end
-    s = sum(base)
-    base ./= s
+
+    if normalise
+        base ./= sum(base)
+    end
     return base
 end
 

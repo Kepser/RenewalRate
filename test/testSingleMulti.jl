@@ -11,7 +11,7 @@ using Test
         delay = 1.0
     )
     step_heights = [1.25, 0.8] # relative to threshold
-    external_input_hom = 20*generate_1D_step_to_gaussian_input(1, g, step_heights, onset_time=3.0, step_duration=30.0, seed=2) # not flattened yet
+    external_input_hom = 20*generate_1D_step_to_gaussian_input(1, g, step_heights, onset_time=3.0, step_duration=30.0, seed="input") # not flattened yet
 
     @testset verbose=true "SRM0" begin
         # construct homogeneous network parameters
@@ -26,7 +26,7 @@ using Test
         h_or, rate_or = run_single_ordinary_rate(simulation_params)
         h_lnc, rate_lnc = run_single_cascade_rate(simulation_params)
 
-        h_s_net, _, did_spike_net, _ = @test_nowarn run_spiking(network_params_s, seed=1)
+        h_s_net, _, did_spike_net, _ = run_spiking(network_params_s, seed=1) # will give warning as P=n_layers=1
         h_hdr_net, _, rate_hdr_net, _ = @test_nowarn run_history_dependent_rate(network_params_r)
         h_or_net, _, rate_or_net, _ = @test_nowarn run_ordinary_rate(network_params_r)
         _, _, rate_lnc_net, _ = @test_nowarn run_cascade_rate(network_params_r) # only compare rate; h is constructed differently
@@ -50,7 +50,7 @@ using Test
         # run networks
         h_s, did_spike = run_single_spiking(simulation_params, seed=1)
         h_hdr, rate_hdr = run_single_history_dependent_rate(simulation_params)
-        h_s_net, _, did_spike_net, _ = @test_nowarn run_spiking(network_params_s, seed=1)
+        h_s_net, _, did_spike_net, _ = run_spiking(network_params_s, seed=1) # will give warning as P=n_layers=1
         h_hdr_net, _, rate_hdr_net, _ = @test_nowarn run_history_dependent_rate(network_params_r)
         
         @test isapprox(h_s, h_s_net[:, 1, 1], atol=1e-10)
@@ -69,7 +69,7 @@ using Test
         # run networks
         h_s, did_spike = run_single_spiking(simulation_params, seed=1)
         h_hdr, rate_hdr = run_single_history_dependent_rate(simulation_params)
-        h_s_net, _, did_spike_net, _ = @test_nowarn run_spiking(network_params_s, seed=1)
+        h_s_net, _, did_spike_net, _ = run_spiking(network_params_s, seed=1) # will give warning as P=n_layers=1
         h_hdr_net, _, rate_hdr_net, _ = @test_nowarn run_history_dependent_rate(network_params_r)
         
         @test isapprox(h_s, h_s_net[:, 1, 1], atol=1e-10)

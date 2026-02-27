@@ -18,6 +18,7 @@ using Test
 # - Sparse networks
 #   - Fully connected
 #   - Sparse
+# - Online
 
 # Tests that could still be added (separate file):
 # PSTH match HDR in limit (sensible rtol)
@@ -32,5 +33,6 @@ include("testHomogeneous.jl")
 include("testMultilayer.jl")
 include("testSingleMulti.jl")
 include("testSparse.jl")
+include("testOnline.jl")
 
 end

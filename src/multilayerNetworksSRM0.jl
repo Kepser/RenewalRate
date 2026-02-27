@@ -11,6 +11,10 @@ function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progres
     # Unpack variables
     @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
+    if n_layers == 1 && P == 1
+        @warn "Warning! Make sure seed is different from parameter generation to avoid correlated initialisation!"
+    end
+
     h = Array{Float64}(undef, g.n_steps+1, n_layers, N) # Input potential of all hidden neurons
     h[1, :, :] = getproperty.(hidden_parameters, :u_rest)
 

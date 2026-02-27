@@ -11,6 +11,10 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
     # Unpack variables
     @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
 
+    if n_layers == 1 && P == 1
+        @warn "Warning! Make sure seed is different from parameter generation to avoid correlated initialisation!"
+    end
+
     is_discrete = isa(hidden_parameters[1], LIF_parameters_discrete)
     step_multiplier = is_discrete ? 1 : g.dt # either Int or Float64
 

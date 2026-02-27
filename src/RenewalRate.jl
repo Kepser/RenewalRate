@@ -78,9 +78,8 @@ export
 
     ## Online multilayer networks
     # generate_ff_params_tau,
-    # run_spiking_vs_history_dependent_rate_online,
-    # run_spiking_vs_history_dependent_rate_vs_ordinary_rate_online,
-    # run_spiking_vs_history_dependent_rate_vs_ordinary_rate_vs_lnc_online,
+    run_spiking_online,
+    run_spiking_vs_history_dependent_rate_vs_cascade_online,
 
     ## Kernel fitting
     fit_linear_kernels,
@@ -106,7 +105,7 @@ include("singleNeuronSimulationsLIF.jl")
 # Multilayer feedforward networks
 include("multilayerNetworks.jl")
 include("multilayerNetworksSRM0.jl")
-# include("multilayerNetworksSRM0Online.jl")
+include("multilayerNetworksSRM0Online.jl")
 include("multilayerNetworksSRM0Sparse.jl")
 
 # LIF

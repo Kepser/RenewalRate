@@ -216,15 +216,14 @@ function run_ordinary_rate(network_params::ff_params{<:AbstractParameters}; show
 end
 
 function run_ordinary_rate_cascade(network_params::ff_params{<:AbstractParameters}; show_progress::Bool=false, tau::Number=10.0, kernel_duration::Float64=100.0)
-    # Run ordinary rate network using linear kernels instead of differential eqs. for input potential 
+    # Run ordinary rate network using NON-NORMALISED linear kernels instead of differential eqs. for input potential 
 
     # Generate global kernel
     k_length = round(Int, kernel_duration / network_params.g.dt)
     k_length = min(network_params.g.n_steps+1, k_length)
     timepoints = network_params.g.dt*range(0, k_length-1)
 
-    global_kernel = exp_base(timepoints, tau)
-    global_kernel ./= sum(global_kernel) # ensure normalised
+    global_kernel = exp_base(timepoints, tau, normalise=false) ./ tau # NOTE: NOT NORMALISED!
     reverse!(global_kernel) # reverse such that kernel[end] = κ(0)
 
     # Run cascade rate model with generated global kernel
