@@ -1,4 +1,5 @@
 using RenewalRate
+using RenewalRate: AbstractParameters
 import Random
 using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
@@ -21,7 +22,8 @@ function get_stats(values::AbstractArray{Float64}, values_out::AbstractArray{Flo
     return [μ..., μ_out], [σ..., σ_out]
 end
 
-function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int, g::global_parameters, global_kernel::AbstractVector; show_progress=false, POD_ID::Int=1)
+function run_many_gaussian_online(T::Type{<:AbstractParameters}, N::Int, P::Int, n_layers::Int, n_samples::Int, J::Number, g::global_parameters, global_kernel::AbstractVector; show_progress=false, POD_ID::Int=1)
+    # Run network for three rate models (HDR, ordinary, global kernel) and compare to spiking of type T (i.e. SRM0 or LIF/LIF_discrete).
     # n_samples is the number of different connectivities (and external inputs) that get sampled.
 
     # progress options: [:samples, :trials, :all] or none
@@ -49,7 +51,7 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int, g::glo
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
+        network_params = generate_ff_params(T, N, P, n_layers, external_input, α=30, J=J, g=g, seed=sample_seed)
         
         MSE_total_hdr, MSE_total_out_hdr, MSE_total_ln, MSE_total_out_ln, FRs, FRhdr, FRln, var_h_s, var_h_out_s = run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params, global_kernel, seed=trial_seed, show_progress=show_rate_progress)
         

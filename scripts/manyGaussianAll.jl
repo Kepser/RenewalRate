@@ -1,4 +1,5 @@
 using RenewalRate
+using RenewalRate: AbstractParameters
 import Random
 using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
@@ -27,7 +28,8 @@ struct rateOutput
     rate::Array{Float64, 3}
 end
 
-function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int, g::global_parameters, global_kernel::AbstractVector; show_progress=false, POD_ID::Int=1)
+function run_many_gaussian(T::Type{<:AbstractParameters}, N::Int, P::Int, n_layers::Int, n_samples::Int, J::Number, g::global_parameters, global_kernel::AbstractVector, linearisation_fraction::Number; show_progress=false, POD_ID::Int=1)
+    # Run network for all rate models and compare to spiking of type T (i.e. SRM0 or LIF/LIF_discrete).
     # n_samples is the number of different connectivities (and external inputs) that get sampled.
 
     # progress options: [:samples, :trials, :all] or none
@@ -57,7 +59,7 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int, g::glo
         @debug timestamp("Generating parameters for sample $sample...")
 
         external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params(SRM0, N, P, n_layers, external_input, α=30, J=1.4, g=g, seed=sample_seed)
+        network_params = generate_ff_params(T, N, P, n_layers, external_input, α=30, J=J, g=g, seed=sample_seed)
         
         # Included methods:
         # :s    Spiking
@@ -70,7 +72,7 @@ function run_many_gaussian(N::Int, P::Int, n_layers::Int, n_samples::Int, g::glo
         h_hdr, h_out_hdr, rate_hdr, _ = run_history_dependent_rate(network_params, show_progress=show_rate_progress)
         h_op, h_out_op, rate_op, _ = fit_and_run_optimized_rate(network_params, is_global=false, kernel_duration=kernel_duration, seed_train=join([trial_seed, "_train"]), show_progress=show_rate_progress)
         h_opg, h_out_opg, rate_opg, _ = run_cascade_rate(network_params, global_kernel, show_progress=show_rate_progress)
-        h_lr, h_out_lr, rate_lr, _ = run_cascade_rate(network_params, linearisation_fraction=1.4, kernel_duration=kernel_duration, show_progress=show_rate_progress)
+        h_lr, h_out_lr, rate_lr, _ = run_cascade_rate(network_params, linearisation_fraction=linearisation_fraction, kernel_duration=kernel_duration, show_progress=show_rate_progress)
         h_or, h_out_or, rate_or, _ = run_ordinary_rate(network_params, show_progress=show_rate_progress)
         h_s, h_out_s, did_spike, _ = run_spiking(network_params, seed=trial_seed, show_progress=show_rate_progress)
 

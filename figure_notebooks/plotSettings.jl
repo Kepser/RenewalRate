@@ -14,10 +14,14 @@ rcParams["figure.figsize"] = (40 / mmpi, 40 / mmpi)
 rcParams["figure.dpi"] = 108.79/1.25 # gives physical size when printed
 rcParams["lines.dashdot_pattern"] = [3.8, 1.6, 1.0, 1.6]
 
-using Plots: HSV, hex
+using Plots: HSV, hex, Colorant
 
 function hexHSV(H, S, V)
     return "#" * hex(HSV(H, S, V))
+end
+function mix_alpha(color::String, alpha::Float64)
+    colorHSV = HSV(parse(Colorant, color))
+    return hexHSV(colorHSV.h, alpha*colorHSV.s, (1-alpha) + alpha*colorHSV.v)
 end
 
 struct method_format
@@ -32,8 +36,9 @@ method_formats = Dict(
     :s => method_format("Spiking", "S", "#3da44d", "#1e5226"),
     :hdr => method_format("History-dependent rate", "HDR", "#224a22", "#3f6b2e"),
     :or => method_format("Ordinary rate (naive)", "Ord", "#ababab", "#ababab"),
-    :oro => method_format("Ordinary rate (optimised)", "Opt", "#53538a", "#53538a"),
-    :ln => method_format("Linear-Nonlinear Cascade", "O-B", "#507aa3", "#6e7d8a")
+    :op => method_format("Optimised kernels (per neuron)", "Opt", "#53538a", "#53538a"),
+    :opg => method_format("Optimised kernel (global)", "Gl.Opt", "#53538a", "#53538a"),
+    :lr => method_format("Linear-Nonlinear Cascade", "LinRes", "#507aa3", "#6e7d8a")
 )
 all_methods = collect(keys(method_formats))
 nothing

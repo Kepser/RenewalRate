@@ -23,14 +23,14 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
     using JLD2
     using DataFrames
     
-    include("./manyGaussian.jl")
+    include("./manyGaussianAll.jl")
 
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
     import Dates: format, now
     timestamp(msg::String) = format(now(), "[dd u-HH:MM:SS]") * " " * msg
 
-    sim_path = "../simulations/gaussian/"
+    sim_path = "../simulations/SRM0_comparison/"
     kernel_file = "../simulations/global_kernel/trained_global_kernel.jld2"
     POD_ID = parse(Int, ENV["POD_INDEX"])
 
@@ -55,7 +55,7 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
 
             @debug timestamp("Starting P=$P, N=$N for worker $workerid...")
 
-            worker_output = run_many_gaussian(N, P, n_layers, n_seeds, g, global_kernel, show_progress=false, POD_ID=POD_ID)
+            worker_output = run_many_gaussian(SRM0, N, P, n_layers, n_seeds, 1.4, g, global_kernel, 1.4, show_progress=false, POD_ID=POD_ID)
 
             jldsave(output_path,
                     worker_output=worker_output,

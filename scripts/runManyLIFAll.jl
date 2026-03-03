@@ -1,4 +1,4 @@
-# Run spiking, hdr and good performing compared rate for varying network sizes 
+# Run all compared rate models for a fixed network size
 
 using Distributed
 
@@ -22,16 +22,16 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
     using RenewalRate
     using JLD2
     using DataFrames
-
-    include("./manyGaussianOnline.jl")
+    
+    include("./manyGaussianAll.jl")
 
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
     import Dates: format, now
     timestamp(msg::String) = format(now(), "[dd u-HH:MM:SS]") * " " * msg
 
-    sim_path = "../simulations/gaussian_scaling/"
-    kernel_file = "../simulations/global_kernel/trained_global_kernel.jld2"
+    sim_path = "../simulations/LIF_comparison/"
+    kernel_file = "../simulations/global_kernel/trained_global_kernel_lif.jld2"
     POD_ID = parse(Int, ENV["POD_INDEX"])
 
     function run_over_array_and_save(PN_array::AbstractArray,
@@ -47,7 +47,7 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
             P = PN_array[i_sim].P
             N = PN_array[i_sim].N
 
-            output_path = sim_path * "pod_$(POD_ID)_gaussian_P$(P)_worker_$workerid.jld2"
+            output_path = sim_path * "pod_$(POD_ID)_LIF_P$(P)_worker_$workerid.jld2"
             if isfile(output_path) # Check if this simulation was already done
                 @debug timestamp("File $output_path already exists! Skipping...")
                 continue
@@ -55,7 +55,7 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
 
             @debug timestamp("Starting P=$P, N=$N for worker $workerid...")
 
-            worker_output = run_many_gaussian(N, P, n_layers, n_seeds, g, global_kernel, show_progress=false, POD_ID=POD_ID)
+            worker_output = run_many_gaussian(LIF_discrete, N, P, n_layers, n_seeds, 0.47, g, global_kernel, 0.3, show_progress=false, POD_ID=POD_ID)
 
             jldsave(output_path,
                     worker_output=worker_output,
@@ -73,12 +73,7 @@ end
 
 # Each worker runs all simulations (same PN_array, etc.) but with different seeds
 PN_array = [
-    (P=80, N=512000), # start with largest to test if system can handle it
-    (P=60, N=216000),
-    (P=40, N= 64000),
-    (P=20, N=  8000),
-    (P=10, N=  1000),
-    (P= 5, N=   125)
+    (P=20, N=8000)
 ] # following N = P^3
 n_layers = 3
 
@@ -87,6 +82,9 @@ g = global_parameters(
     T = 10000.0,  # ms
     delay = 1.0 # ms, should be at least max(dt) in simulation
 )
+
+# Estimated memory requirement: >25 Gb
+# (6 methods, saving both h and rate/spikes, also output)
 
 ############################
 # Run code for all workers #
@@ -122,7 +120,7 @@ function combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
 
         combined_output = DataFrame() # structure will be automatically inherited from workers
         for workerid in 2:N_WORKERS+1
-            data = load(sim_path * "pod_$(POD_ID)_gaussian_P$(P)_worker_$workerid.jld2")
+            data = load(sim_path * "pod_$(POD_ID)_LIF_P$(P)_worker_$workerid.jld2")
             worker_output = data["worker_output"] # dataframe: sample | method | metric | mean | std
 
             worker_output.sample .+= (workerid-2)*(N_SEEDS_PER_WORKER) # global sample id
@@ -161,7 +159,7 @@ function combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
     @info timestamp("Saving results...")
 
     # Save result
-    jldsave(sim_path * "pod_$(POD_ID)_gaussian_summary.jld2", summary_output=summary_output, g=g)
+    jldsave(sim_path * "pod_$(POD_ID)_LIF_summary.jld2", summary_output=summary_output, g=g)
 
     @info timestamp("Done!")
 end

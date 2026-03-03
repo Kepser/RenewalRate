@@ -1,3 +1,5 @@
+# Run spiking, hdr and good performing compared rate for varying network sizes 
+
 using Distributed
 
 ###################
@@ -21,7 +23,7 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
     using JLD2
     using DataFrames
 
-    include("./manyLIFOnline.jl")
+    include("./manyGaussianOnline.jl")
 
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
@@ -53,7 +55,7 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
 
             @debug timestamp("Starting P=$P, N=$N for worker $workerid...")
 
-            worker_output = run_many_LIF(N, P, n_layers, n_seeds, g, global_kernel, show_progress=false, POD_ID=POD_ID)
+            worker_output = run_many_gaussian_online(SRM0, N, P, n_layers, n_seeds, 0.47, g, global_kernel, show_progress=false, POD_ID=POD_ID)
 
             jldsave(output_path,
                     worker_output=worker_output,
