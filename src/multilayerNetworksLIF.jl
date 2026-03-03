@@ -29,8 +29,7 @@ function run_spiking(network_params::ff_params{<:AbstractLIF}; seed=nothing, sho
 
     did_spike = zeros(Bool, g.n_steps+1, n_layers, N)
     # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
-    last_spikes_step = reshape(generate_last_spikes(vcat(h[1, :, :]...), vcat(hidden_parameters...), g), size(h[1, :, :])) .+ 1 # from individual parameters
-    # last_spikes_step = reshape(generate_last_spikes(h[1, 1, 1], N, hidden_parameters[1, 1], g), (1, N)) .+ 1 # all same parameters
+    last_spikes_step = generate_last_spikes(view(h, 1, :, :), hidden_parameters, g) .+ 1 # from individual parameters
     did_spike[1, :, :] = (last_spikes_step .== 1)
     for l in 1:n_layers; all_lambda[1, l+1, :] = G[l] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
 
@@ -175,7 +174,7 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
 
     h_free = Array{Float64}(undef, g.n_steps+1, n_layers, N)
     h_free[1, :, :] = h_0
-    h_buffer = Array{Float64}(undef, buffer_size - minimum(refractory_steps), n_layers, N)
+    h_buffer = Array{Float64}(undef, buffer_size+1 - minimum(refractory_steps), n_layers, N)  # includes h[k, k-1, ..., k-(kmax-1)+Δ]
     for i in 1:size(h_buffer,1); h_buffer[i, :, :] = copy(h_0); end
 
     h_out_r = Array{Float64}(undef, g.n_steps+1, P)
@@ -185,13 +184,21 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
     all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
     for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * r[1, l, :] / N; end # Initialise first time step activity into lambda
 
-    eta_array_all = eta(age_array, getproperty.(hidden_parameters, :u_reset) .+ 1.0, hidden_parameters) # unscaled, as scale is step-dependent; same shape as Q
-    
     I_in = zeros(N)
     I_out = zeros(P)
 
-    buffer_steps = collect(1:buffer_size)
-    h_hat = Array{Float64}(undef, buffer_size)
+    buffer_steps = collect(2:buffer_size+1)
+    h_hat = Array{Float64}(undef, length(buffer_steps)) # helper scratch array
+
+    all_exps = similar(Q) # same shape as Q
+    eta_array_all = Array{Float64}(undef, buffer_size, n_layers, N)
+    for I in CartesianIndices((n_layers, N))
+        eta_array_all[:, I] = eta(age_array, hidden_parameters[I].u_reset + 1, hidden_parameters[I]) # h0=u_reset+1 gives unscaled exponential kernel
+        eta_now = (h_free[1, I] - hidden_parameters[I].u_reset) .* eta_array_all[:, I]
+        eta_now[eta_now .== Inf] .= -Inf
+        rhos = f(h_free[1, I] .+ eta_now, hidden_parameters[I])
+        all_exps[:, I] .= exp.(-rhos .* g.dt)
+    end
 
     progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-8), desc="Hist.Dep:", enabled=show_progress)
     for step in 2:g.n_steps+1
@@ -205,29 +212,25 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
             # Step 1: Update potential
             h_free[step, l, :] = broadcast(update_potential, h_free[step-1, l, :], I_in, hidden_parameters[l, :], [g])
 
-            # Step 2: Update Q distribution (see notes below)
-            Q[:, l, :] = circshift(Q[:, l, :], (1, 0)) # move 1 back in time 
-            Q[1, l, :] = r[step-1, l, :] # k=0 gives activity itself, no dt!
-            h_buffer[:, l, :] = circshift(h_buffer[:, l, :], (1, 0)) # move 1 back in time 
-            h_buffer[1, l, :] = h_free[step-1, l, :]
+            shift_first_dimension!(view(Q, :, l, :), 1) # move Q buffer back one in time
+            @views copy!(Q[1, l, :], r[step-1, l, :]) # k=0 gives activity itself, no dt!
+            shift_first_dimension!(view(h_buffer, :, l, :), 1) # move 1 back in time 
+            @views copy!(h_buffer[1, l, :], h_free[step, l, :]) # current potential also goes in buffer!
             
             exps_inst = exp.(-f(h_free[step, l, :], hidden_parameters[l, :])*g.dt)
             for i in 1:N
-                buffer_indices = max.(1, buffer_steps .- refractory_steps[l, i]) # ones that get maxed get multiplied by infinity, so value to max to does not matter.
-                h_hat .= h_buffer[buffer_indices, l, i]
-                eta_hist = (h_hat[2:end] .- hidden_parameters[l, i].u_reset) .* eta_array_all[1:end-1, l, i] # from k_hat=step-buffer_size to k_hat=step-2
-                eta_hist[eta_hist .== Inf] .= -Inf # Needed when h_hat < u_reset during abs. refr.; Not very elegant but works
-
-                rhos_history = f(h_free[step-1, l, i] .+ eta_hist, hidden_parameters[l, i])
-                exps_history = exp.(-rhos_history * g.dt) # final nonzero entry not needed
-                Q[2:end, l, i] .*= exps_history
+                # Step 2: Update Q distribution (see notes below)
+                Q[2:end, l, i] .*= all_exps[1:end-1, l, i]
 
                 # Step 3: Calculate new activity
+                buffer_indices = max.(1, buffer_steps .- refractory_steps[l, i]) # entries 1, ..., Δ-1 are dummy that get multiplied by -Inf
+                
+                h_hat .= h_buffer[buffer_indices, l, i]
                 eta_now = (h_hat .- hidden_parameters[l, i].u_reset) .* eta_array_all[:, l, i]
                 eta_now[eta_now .== Inf] .= -Inf # Not very elegant but works
                 rhos_now = f(h_free[step, l, i] .+ eta_now, hidden_parameters[l, i])
-                exps_now = exp.(-rhos_now .* g.dt)
-                r[step, l, i] = ((1 - exps_inst[i])/g.dt) - sum((exps_now .- exps_inst[i]) .* Q[:, l, i])
+                all_exps[:, l, i] .= exp.(-rhos_now .* g.dt)
+                r[step, l, i] = ((1 - exps_inst[i])/g.dt) - sum((all_exps[:, l, i] .- exps_inst[i]) .* Q[:, l, i])
             end
 
             all_lambda_r[step, l+1, :] = G[l] * r[step, l, :] / N
@@ -244,3 +247,18 @@ function run_history_dependent_rate(network_params::ff_params{<:AbstractLIF}; sh
     
     return h_free, h_out_r, r, all_lambda_r
 end
+#####################
+# Q update schedule #
+#####################
+# Q only contains history. Current time step is contained in rho(t|t_hat) in front.
+# While it may look like it sometimes includes current or future step (e.g. h[step-2+Δ] for Δ>2)
+# all these values get multiplied by -Inf = eta(k) k<Δ. Only values h[step-1] and earlier can affect Q.
+# buffer_size = k_max - 1
+#
+# Q = shift(Q)
+# Q[1] = r[step-1]
+# Q[2] *= exp(-f(h_free[step-1] + (h_free[step-2+Δ] - u_reset)*eta(1))*g.dt)
+# Q[3] *= exp(-f(h_free[step-1] + (h_free[step-3+Δ] - u_reset)*eta(2))*g.dt)
+# ...
+# Q[buffer_size] *= exp(-f(h_free[step-1] + (h_free[step-buffer_size+Δ] - u_reset)*eta(buffer_size-1))*g.dt)
+######

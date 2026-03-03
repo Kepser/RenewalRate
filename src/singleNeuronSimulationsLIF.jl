@@ -96,8 +96,6 @@ function run_single_spiking_alt(simulation_params::sn_params{<:AbstractLIF}; see
     return u, did_spike
 end
 
-
-
 function run_single_history_dependent_rate(simulation_params::sn_params{<:AbstractLIF}; show_progress::Bool=false)
     # Unpack variables
     I_ext = simulation_params.I_ext
@@ -123,11 +121,14 @@ function run_single_history_dependent_rate(simulation_params::sn_params{<:Abstra
 
     h_free = Array{Float64}(undef, g.n_steps+1) # all neurons have same input potential
     h_free[1] = h_0
-    h_buffer = fill(h_0, buffer_size - refractory_steps)
+    h_buffer = fill(h_0, buffer_size+1 - refractory_steps) # includes h[k, k-1, ..., k-(kmax-1)+Δ]
 
     r = Array{Float64}(undef, g.n_steps+1)
     r[1] = r_0
     eta_array_all = eta(age_array, parameters.u_reset + 1.0, parameters) # unscaled, as scale is step-dependent; same shape as Q
+    eta_now = (h_free[1] - parameters.u_reset)*eta_array_all
+    eta_now[eta_now .== Inf] .= -Inf
+    all_exps = exp.(-f(h_free[1] .+ eta_now, parameters) .* g.dt)
 
     progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, g.n_steps*1e-4), desc=" Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
@@ -139,33 +140,30 @@ function run_single_history_dependent_rate(simulation_params::sn_params{<:Abstra
         Q = circshift(Q, (1)) # move 1 back in time 
         Q[1] = r[step-1] # k=0 gives activity itself, no dt!
         h_buffer = circshift(h_buffer, (1)) # move 1 back in time 
-        h_buffer[1] = h_free[step-1]
+        h_buffer[1] = h_free[step] # current potential also goes in buffer!
 
-        # h_buffer = [k-1, k-2, ..., k-Δ, k-Δ-1, ..., k-Δ-(kmax-1)]
-        # eta_all =  [  1,   2, ...,   Δ,   Δ+1, ...,      kmax-1]
+        # iter k
+        # kmax = buffer_size+1
 
-        # eta_hist = [k-1|k-2, k-1|k-3, ..., k-1|k-(kmax-1)]
-        #          = h[k-2+Δ, k-3+Δ, ..., k-(kmax-1)+Δ] * eta[1, 2, ..., kmax-2]
-        #     = buffer[2-Δ, 3-Δ, ..., kmax-1-Δ]
+        # h_buffer =                h[k, k-1, k-2, ..., k-(kmax-1)+Δ] # length kmax-Δ
+        # eta_all = eta[ 1, ..., Δ-1, Δ, Δ+1, Δ+2, ...,    kmax-1]    # length kmax-1
 
         # eta_now  = [k|k-1, k|k-2, k|k-3, ..., k|k-(kmax-1)]
-        #          = h[k-1+Δ, k-2+Δ, k-3+Δ, ..., k-(kmax-1)+Δ] * eta[1, 2, ..., kmax-2, kmax-1]
-        #     = buffer[1-Δ, 2-Δ, 3-Δ, ..., kmax-1-Δ]
+        #          = h[k-1+Δ, ..., k+1, k, k-1, ..., k-(kmax-1)+Δ] * eta[1, 2, ..., kmax-2, kmax-1]
+        #     = buffer[    ∅, ...,   ∅, 1,   2, ..., kmax-Δ]
+        # buffer_indices should contain Δ-1 dummy terms that get multiplied by -Inf
 
-        buffer_indices = max.(1, collect(1:buffer_size) .- refractory_steps) # ones that get maxed get multiplied by infinity, so value to max to does not matter.
-        eta_hist = (h_buffer[buffer_indices[2:end]] .- parameters.u_reset) .* eta_array_all[1:end-1] # from k_hat=step-buffer_size to k_hat=step-2
-        eta_hist[eta_hist .== Inf] .= -Inf
-        rhos_history = f(h_free[step-1] .+ eta_hist, parameters)
-        exps_history = exp.(-rhos_history * g.dt) # final nonzero entry not needed
-        Q[2:end] .*= exps_history
-
+        Q[2:end] .*= all_exps[1:end-1]
+        
         # Step 3: Calculate new activity
-        eta_now = (h_buffer[buffer_indices] .- parameters.u_reset) .* eta_array_all
+        buffer_indices = max.(1, collect(2:buffer_size+1) .- refractory_steps) # ones that get maxed get multiplied by infinity, so value to max to does not matter.
+        eta_now .= (h_buffer[buffer_indices] .- parameters.u_reset) .* eta_array_all
         eta_now[eta_now .== Inf] .= -Inf
         rhos_now = f(h_free[step] .+ eta_now, parameters)
-        exps_now = exp.(-rhos_now .* g.dt)
+        all_exps .= exp.(-rhos_now .* g.dt)
+
         exps_inst = exp(-f(h_free[step], parameters)*g.dt)
-        r[step] = ((1 - exps_inst)/g.dt) - sum((exps_now .- exps_inst) .* Q)
+        r[step] = ((1 - exps_inst)/g.dt) - sum((all_exps .- exps_inst) .* Q)
         
         next!(progress) # update progress bar
     end

@@ -86,7 +86,8 @@ function generate_parameters(T::Type{<:AbstractLIF}, dims::Dims, g::global_param
                 delta   = get(kwargs, :delta, rand(delta_dist)),
                 theta   = get(kwargs, :theta, rand(theta_dist)),
                 rho_0   = get(kwargs, :rho_0, rand(rho_0_dist)),
-                k_max   = get(kwargs, :k_max, round(Int, 40.0 / g.dt))
+                k_max   = get(kwargs, :k_max, round(Int, 40.0 / g.dt)),
+                g=g
             )
         end
     else

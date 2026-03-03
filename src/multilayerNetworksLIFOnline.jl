@@ -59,7 +59,7 @@ function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params:
 
     h_r_current = copy(h_s_current) # Float64; (n_layers, N)
     h_out_r_current = copy(h_out_s_current)
-    h_r_buffer = Array{Float64}(undef, buffer_size - minimum(refractory_steps), n_layers, N)
+    h_r_buffer = Array{Float64}(undef, buffer_size + 1 - minimum(refractory_steps), n_layers, N)  # includes h[k, k-1, ..., k-(kmax-1)+Δ]
     for i in 1:size(h_r_buffer,1); h_r_buffer[i, :, :] = copy(h_r_current); end
 
     r_current = gain(h_r_current, hidden_parameters, g) # Float64; (n_layers, N)
@@ -73,16 +73,18 @@ function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params:
 
     I_in_r = zeros(n_layers, N)
     I_out_r = zeros(P)
-    buffer_steps = collect(1:buffer_size)
+    buffer_steps = collect(2:buffer_size+1)
 
     # two scratch arrays
-    h_r_hat = Array{Float64}(undef, buffer_size)
+    h_r_hat = Array{Float64}(undef, length(buffer_steps))
     all_exps = similar(Q) # same shape as Q
 
     eta_array_all = Array{Float64}(undef, buffer_size, n_layers, N)
     for I in CI
         eta_array_all[:, I] = eta(age_array, hidden_parameters[I].u_reset + 1, hidden_parameters[I]) # h0=u_reset+1 gives unscaled exponential kernel
-        rhos = f(h_r_current[I] .+ eta_array_all[:, I], hidden_parameters[I])
+        eta_now = (h_r_current[I] - hidden_parameters[I].u_reset) .* eta_array_all[:, I]
+        eta_now[eta_now .== Inf] .= -Inf
+        rhos = f(h_r_current[I] .+ eta_now, hidden_parameters[I])
         all_exps[:, I] .= exp.(-rhos .* g.dt)
     end
 
@@ -246,9 +248,11 @@ function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params:
         ##########################
         # HD Rate network update #
         
-        # Update Q buffers
+        # Update Q and h buffers
         shift_first_dimension!(Q, 1) # move Q buffer back one in time
         copy!(view(Q, 1, :, :), r_current) # k=0 gives activity itself, no dt! (called r_current but is actually r of previous step)
+        shift_first_dimension!(h_r_buffer, 1)
+        # h_r_buffer[1, :, :] not yet updated as it needs h of current step!
 
         # Get synaptic input per layer
         for l in 1:n_layers
@@ -264,7 +268,8 @@ function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params:
         for I in CI
             # Update potential
             h_r_current[I] = update_potential(h_r_current[I], I_in_r[I], hidden_parameters[I], g)
-            
+            h_r_buffer[1, I] = h_r_current[I] # update buffer with current step
+
             # Update buffer based on h[step-1]
             @views Q[2:end, I] .*= all_exps[1:end-1, I]
             
@@ -277,7 +282,7 @@ function run_spiking_vs_history_dependent_rate_vs_cascade_online(network_params:
             sQ = 0.0
             exp_inst = exp(-f(h_r_current[I], hidden_parameters[I]) * g.dt)
             @simd for k in 1:buffer_size
-                all_exps[k, I] = exp(-f(eta_now[k], hidden_parameters[I]) * g.dt)
+                all_exps[k, I] = exp(-f(h_r_current[I] + eta_now[k], hidden_parameters[I]) * g.dt)
             end
             @simd for k in 1:buffer_size
                 sQ += (all_exps[k, I] - exp_inst) * Q[k, I]

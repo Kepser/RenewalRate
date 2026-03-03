@@ -122,7 +122,7 @@ function eta(s::AbstractArray{Float64}, h::AbstractArray{<:Number}, p::AbstractA
 end
 
 function eta(k::Int, h::Number, p::LIF_parameters_discrete)
-    # Refractory kernel
+    # Refractory kernel. Defined such that u(k+k_abs|k) = h(k+k_abs) + eta(k_abs, h(k+k_abs)) = u_reset
     if p.k_abs <= k < p.k_max
         return -(h - p.u_reset)*(exp(-(k-p.k_abs)*p.dt/p.tau_mem) - p.eta_offset)/(1 - p.eta_offset)
     elseif 0 <= k < p.k_abs
