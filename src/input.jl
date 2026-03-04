@@ -167,6 +167,7 @@ function generate_fourier_input(P::Int, g::global_parameters; decay_rate::Number
     for m in 1:P
         amplitudes = [1 / max(f, 1)^decay_rate for f in 0:g.n_steps]
         amplitudes[1] = 0 # no offset
+
         phases = 2π .* rand(g.n_steps+1) # random phases
         spectrum = amplitudes .* exp.(1im .* phases)
 

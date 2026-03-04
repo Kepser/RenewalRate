@@ -1,4 +1,5 @@
 # Relies on functionsSRM0.jl and multilayerNetworks.jl
+using LinearAlgebra # for BLAS.ger!. in run_spiking_online
 
 ######################
 # Network parameters #
@@ -39,7 +40,9 @@ end
 #   Spiking   #
 ###############
 
-function run_spiking_online(network_params::ff_params{SRM0}; seed=nothing, show_progress::Bool=false)
+function run_spiking_online(network_params::ff_params{SRM0}; 
+                            D::Int=10, N_sample::Int=100,
+                            seed=nothing, show_progress::Bool=false)
     if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
     end
@@ -68,16 +71,18 @@ function run_spiking_online(network_params::ff_params{SRM0}; seed=nothing, show_
     for l in 1:n_layers; lambda_s_buffer[1, l+1, :] = G[l] * did_spike[l, :] / g.dt / N; end 
 
     ####################
-    # NMSE calculation #
+    # CC calculation #
+    N_sample = min(N, N_sample)
+    nis_sample = [1:N_sample for _ in 1:n_layers]
+    ncc = n_layers * N_sample
+    Nspikes = zeros(ncc)
+    # D = 5
+    co_delays = zeros(D+1, ncc, ncc)  # d=0..D (index d+1), pre, post
+    Vbuf = Array{Bool}(undef, ncc, D+1)
+    bufpos = 1
 
-    var_h_s = map(copy, fill(KahanVariance(), n_layers, N)) # variance includes mean as estimate
-    var_h_out_s = map(copy, fill(KahanVariance(), P))
-    FRs = map(copy, fill(KahanMean(), n_layers, N))
-    fit!.(var_h_s, h_s_current)
-    fit!.(var_h_out_s, h_out_s_current)
-    fit!.(FRs, did_spike ./ g.dt)
-
-    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-7), desc="Spiking:", enabled=show_progress)
+    progress = Progress(g.n_steps; desc="Spiking:", showspeed=true, dt=10, enabled=show_progress)
+    # progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-7), desc="Spiking:", enabled=show_progress)
     for step in 2:g.n_steps+1
         ##########################
         # Spiking network update #
@@ -114,21 +119,36 @@ function run_spiking_online(network_params::ff_params{SRM0}; seed=nothing, show_
         end
 
         ##########################
-        # Update MSE calculation #
+        # Update CC calculation #
         ##########################
+        v = reduce(vcat, (did_spike[l, nis_sample[l]] for l in 1:n_layers))
+        Nspikes .+= v # update spike count for sample neurons
+        # co .+= v * v' # update co-activation count for sample neurons
 
-        fit!.(var_h_s, h_s_current)
-        fit!.(var_h_out_s, h_out_s_current)
-        fit!.(FRs, did_spike ./ g.dt)
-        
+        # write current v into ring buffer
+        @views Vbuf[:, bufpos] .= v
+
+        # update coincidences for each delay d (0..D)
+        # for delay d: compare current v with v from d steps ago
+        for d in 0:D
+            # column index for "d steps ago" in the ring buffer
+            j = bufpos - d
+            if j <= 0
+                j += (D+1)
+            end
+            @views v_past = Vbuf[:, j]  
+
+            co_delays[d+1, :, :] .+= v_past * v' 
+        end
+
+        # advance ring buffer position
+        bufpos = (bufpos % (D+1)) + 1
+            
         next!(progress) # update progress bar
     end
     finish!(progress)
-    
-    var_h_s = var.(var_h_s) * (g.n_steps/(g.n_steps+1)) # make variance unbiased (important to follow NMSE def!)
-    var_h_out_s = var.(var_h_out_s) * (g.n_steps/(g.n_steps+1))
 
-    return var_h_s, var_h_out_s, FRs
+    return co_delays, Nspikes
 end
 
 
