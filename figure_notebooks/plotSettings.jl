@@ -37,7 +37,7 @@ method_formats = Dict(
     :hdr => method_format("History-dependent rate", "HDR", "#224a22", "#3f6b2e"),
     :or => method_format("Ordinary rate (naive)", "Ord", "#ababab", "#ababab"),
     :op => method_format("Optimised kernels (per neuron)", "Opt", "#53538a", "#53538a"),
-    :opg => method_format("Optimised kernel (global)", "Gl.Opt", "#53538a", "#53538a"),
+    :opg => method_format("Optimised kernel (global)", "OptG", "#53538a", "#53538a"),
     :lr => method_format("Linear-Nonlinear Cascade", "LinRes", "#507aa3", "#6e7d8a")
 )
 all_methods = collect(keys(method_formats))

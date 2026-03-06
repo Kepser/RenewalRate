@@ -18,11 +18,11 @@ println("Initialising $N_WORKERS workers with $N_SEEDS_PER_WORKER seeds per work
 # Package imports and function definitions for all workers
 @everywhere begin
     using RenewalRate
-    using RenewalRate: exp_base
+    using RenewalRate: exp_base, DEFAULT_MULTISTEP
     using JLD2
     using DataFrames
     
-    include("./manyMultistepOnline.jl")
+    include("./manyOnline.jl")
 
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
@@ -54,7 +54,7 @@ println("Initialising $N_WORKERS workers with $N_SEEDS_PER_WORKER seeds per work
                 continue
             end
 
-            worker_output = run_many_multistep(N, P, n_layers, n_seeds, g, ordinary_kernel, show_progress=false)
+            worker_output = run_many_online(SRM0, generate_multistep_input, N, P, n_layers, n_seeds, g, DEFAULT_MULTISTEP.α, DEFAULT_MULTISTEP.J, ordinary_kernel, show_progress=false)
 
             jldsave(output_path,
                     worker_output=worker_output,

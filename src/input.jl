@@ -44,8 +44,7 @@ function generate_1D_step_input(P::Int, g::global_parameters; onset_time::Number
     return lambda_in
 end
 
-
-function generate_multistep_input(P::Int, g::global_parameters;  onset_time::Number=0.0, step_duration::Number=1.0, seed=nothing)
+function generate_multistep_input(P::Int, g::global_parameters;  onset_time::Number=0.0, step_duration::Number=50.0, seed=nothing)
     # A new direction input every x ms
     if !isnothing(seed)
         Random.seed!(seed) # Set seed if specified
@@ -58,12 +57,14 @@ function generate_multistep_input(P::Int, g::global_parameters;  onset_time::Num
 
     lambda_in = zeros(g.n_steps+1, P)
     for i_step in 1:n_step_inputs
-        # embedding = (rand(P) .> 0.5)*2 .- 1 # array of +- 1
         embedding = 2*rand(P) .- 1 # uniform -1 to 1
         for mu in 1:P
-            lambda_in[step_boundaries[i_step]:step_boundaries[i_step+1], mu] .= embedding[mu] *sqrt(3/P)
+            lambda_in[step_boundaries[i_step]:step_boundaries[i_step+1], mu] .= embedding[mu] /sqrt(P) #*sqrt(3/P)
         end
         # sqrt(3) = 1/std(unif(-1, 1))
+        # While multiplying by sqrt(3) gives same distribution of input as gaussian input,
+        # the step input stays at high values for longer making it behave very differently.
+        # Empirically it is found to work better without the sqrt(3) normalisation 
     end
     return lambda_in
 end

@@ -28,7 +28,28 @@ struct rateOutput
     rate::Array{Float64, 3}
 end
 
-function run_many_gaussian(T::Type{<:AbstractParameters}, N::Int, P::Int, n_layers::Int, n_samples::Int, J::Number, g::global_parameters, global_kernel::AbstractVector, linearisation_fraction::Number; show_progress=false, POD_ID::Int=1)
+function process_stats!(df::DataFrame, method_stats::Dict, method::Symbol, sample::Int)
+    for (metric, values) in method_stats
+        if length(values) == 1 # hidden layers stats
+            μ, σ = get_stats(values[1]) # each size (n_layers)
+            push!(df, (sample, 1, method, metric, μ, σ))
+        elseif length(values) == 2 # [hidden, output (out)] stats
+            μ, σ = get_stats(values[1], values[2]) # each size (n_layers+1)
+            push!(df, (sample, 1, method, metric, μ, σ))
+
+            if metric == :MSE # If MSE exists, calculate population RMSE per layer (zero variance by definition)
+                push!(df, (sample, 1, method, :RMSE, sqrt.(μ), zero(μ)))
+            end
+        else
+            println("length: $(length(values))")
+            println("size: $(size(values))")
+            println(values)
+            @warn timestamp("values of unknown size!")
+        end
+    end
+end
+
+function run_many_all(T::Type{<:AbstractParameters}, input_generator::Function, N::Int, P::Int, n_layers::Int, n_samples::Int, g::global_parameters, α::Number, J::Number, global_kernel::AbstractVector, linearisation_fraction::Number; show_progress=false, POD_ID::Int=1)
     # Run network for all rate models and compare to spiking of type T (i.e. SRM0 or LIF/LIF_discrete).
     # n_samples is the number of different connectivities (and external inputs) that get sampled.
 
@@ -58,8 +79,8 @@ function run_many_gaussian(T::Type{<:AbstractParameters}, N::Int, P::Int, n_laye
 
         @debug timestamp("Generating parameters for sample $sample...")
 
-        external_input = generate_gaussian_input(P, g, seed=sample_seed)
-        network_params = generate_ff_params(T, N, P, n_layers, external_input, α=30, J=J, g=g, seed=sample_seed)
+        external_input = input_generator(P, g, seed=sample_seed)
+        network_params = generate_ff_params(T, N, P, n_layers, external_input, α=α, J=J, g=g, seed=sample_seed)
         
         # Included methods:
         # :s    Spiking
@@ -98,25 +119,14 @@ function run_many_gaussian(T::Type{<:AbstractParameters}, N::Int, P::Int, n_laye
                 :FR => [mean(output.rate, dims=(1))[1, :, :]]
             )
 
-            for (metric, values) in method_stats
-                if length(values) == 1 # hidden layers stats
-                    μ, σ = get_stats(values[1]) # each size (n_layers)
-                    push!(results, (sample, 1, method, metric, μ, σ))
-                elseif length(values) == 2 # [hidden, output (out)] stats
-                    μ, σ = get_stats(values[1], values[2]) # each size (n_layers+1)
-                    push!(results, (sample, 1, method, metric, μ, σ))
-
-                    if metric == :MSE # If MSE exists, calculate population RMSE per layer (zero variance by definition)
-                        push!(results, (sample, 1, method, :RMSE, sqrt.(μ), zero(μ)))
-                    end
-                else
-                    println("length: $(length(values))")
-                    println("size: $(size(values))")
-                    println(values)
-                    @warn timestamp("values of unknown size!")
-                end
-            end
+            process_stats!(results, method_stats, method, sample)
         end
+        # also save spiking stats
+        s_stats = Dict(
+            :var => [var_h_s, var_h_out_s],
+            :FR => [mean(did_spike, dims=(1))[1, :, :] ./ g.dt]
+        )
+        process_stats!(results, s_stats, :s, sample)
 
         next!(sample_progress) # update progress bar
         @debug timestamp("Sample $sample done!")

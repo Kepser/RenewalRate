@@ -66,7 +66,7 @@ end
 function generate_parameters(T::Type{<:AbstractLIF}, dims::Dims, g::global_parameters; seed::Union{Nothing, Integer, AbstractString}=nothing, kwargs...)
     # Define distributions to sample parameters from (if not specified in kwargs)
     abs_dist = Truncated(Normal(5, 1), 3, 10)
-    u_rest_dist = Truncated(Normal(10, 3), 0, 15)
+    u_rest_dist = Truncated(Normal(7, 3), 0, 15)
     u_reset_dist = Truncated(Normal(-2, 3), -10, 0)
     delta_dist = Truncated(Normal(4, 0.75), 0.75, 5)
     theta_dist = Truncated(Normal(22, 1), 20, 30)
@@ -140,6 +140,11 @@ function generate_ff_params(::Type{T}, N::Int, P::Int, n_layers::Int, lambda_in:
 
     return ff_params{T}(F, G, J, lambda_in_scaled, hidden_parameters, out_parameters, g)
 end
+
+# Default (α, J) configurations
+const DEFAULT_MULTISTEP     = (α=14, J=1.0)
+const DEFAULT_GAUSSIAN_SRM0 = (α=30, J=1.4, linearisation_fraction=1.4)
+const DEFAULT_GAUSSIAN_LIF  = (α=30, J=0.71, linearisation_fraction=0.3)
 
 
 #################

@@ -20,10 +20,11 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
 # Package imports and function definitions for all workers
 @everywhere begin
     using RenewalRate
+    using RenewalRate: DEFAULT_GAUSSIAN_SRM0
     using JLD2
     using DataFrames
     
-    include("./manyGaussianAll.jl")
+    include("./manyAll.jl")
 
     # Enable debug messages
     ENV["JULIA_DEBUG"] = Main
@@ -47,7 +48,7 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
             P = PN_array[i_sim].P
             N = PN_array[i_sim].N
 
-            output_path = sim_path * "pod_$(POD_ID)_gaussian_P$(P)_worker_$workerid.jld2"
+            output_path = sim_path * "pod_$(POD_ID)_gaussian_SRM0_all_P$(P)_worker_$workerid.jld2"
             if isfile(output_path) # Check if this simulation was already done
                 @debug timestamp("File $output_path already exists! Skipping...")
                 continue
@@ -55,8 +56,8 @@ println("Pod $(parse(Int, ENV["POD_INDEX"])): Initialising $N_WORKERS workers wi
 
             @debug timestamp("Starting P=$P, N=$N for worker $workerid...")
 
-            worker_output = run_many_gaussian(SRM0, N, P, n_layers, n_seeds, 1.4, g, global_kernel, 1.4, show_progress=false, POD_ID=POD_ID)
-
+            worker_output = run_many_all(SRM0, generate_gaussian_input, N, P, n_layers, n_seeds, g, DEFAULT_GAUSSIAN_SRM0.α, DEFAULT_GAUSSIAN_SRM0.J, global_kernel, DEFAULT_GAUSSIAN_SRM0.linearisation_fraction, show_progress=false, POD_ID=POD_ID)
+    
             jldsave(output_path,
                     worker_output=worker_output,
                     g=g)
@@ -120,7 +121,7 @@ function combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
 
         combined_output = DataFrame() # structure will be automatically inherited from workers
         for workerid in 2:N_WORKERS+1
-            data = load(sim_path * "pod_$(POD_ID)_gaussian_P$(P)_worker_$workerid.jld2")
+            data = load(sim_path * "pod_$(POD_ID)_gaussian_SRM0_all_P$(P)_worker_$workerid.jld2")
             worker_output = data["worker_output"] # dataframe: sample | method | metric | mean | std
 
             worker_output.sample .+= (workerid-2)*(N_SEEDS_PER_WORKER) # global sample id
@@ -159,7 +160,7 @@ function combine_output_and_save(PN_array, N_WORKERS, N_SEEDS_PER_WORKER, g)
     @info timestamp("Saving results...")
 
     # Save result
-    jldsave(sim_path * "pod_$(POD_ID)_gaussian_summary.jld2", summary_output=summary_output, g=g)
+    jldsave(sim_path * "pod_$(POD_ID)_gaussian_SRM0_all_summary.jld2", summary_output=summary_output, g=g)
 
     @info timestamp("Done!")
 end
