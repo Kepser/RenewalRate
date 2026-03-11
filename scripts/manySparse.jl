@@ -59,7 +59,7 @@ function run_many_sparse(N::Int, P::Int, K::Int, n_layers::Int, n_samples::Int; 
 
         all_values_by_method = Dict(
             :s => Dict(
-                :vars => [normalisation_consts, normalisation_consts_out],
+                :var => [normalisation_consts, normalisation_consts_out],
                 :FR => [mean(did_spike, dims=(1))[1, :, :] ./ g.dt]
             ),
             :gr => Dict(

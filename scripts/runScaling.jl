@@ -129,7 +129,7 @@ for (i_c, c) in enumerate(c_array), (i_tau, tau_eta) in enumerate(tau_array)
                   :NMSE => [NMSE_total_r, NMSE_total_out_r],
                   :MSE => [MSE_total_r, MSE_total_out_r],
                   :RMSE => [sqrt.(MSE_total_r), sqrt.(MSE_total_out_r)],
-                  :vars => [normalisation_consts, normalisation_consts_out],
+                  :var => [normalisation_consts, normalisation_consts_out],
                   :FR_s => [FRs],
                   :FR_gr => [FRgr])
 

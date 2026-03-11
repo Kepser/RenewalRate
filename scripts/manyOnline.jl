@@ -57,7 +57,7 @@ function run_many_online(T::Type{<:AbstractParameters}, input_generator::Functio
         
         all_values_by_method = Dict(
             :s => Dict(
-                :vars => [var_h_s, var_h_out_s],
+                :var => [var_h_s, var_h_out_s],
                 :FR => [FRs]
             ),
             :hdr => Dict(

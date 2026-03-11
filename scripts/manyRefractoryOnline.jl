@@ -25,7 +25,7 @@ function run_many_refractory(N::Int, P::Int, n_layers::Int, n_samples::Int, refr
     sample_progress = Progress(n_samples, showspeed=true, desc="Sample:", enabled=show_sample_progress)
     update!(sample_progress, force=true) # force show start of progress bar
 
-    all_method_symbols = [:gr, :cr, :cro, :vars]
+    all_method_symbols = [:gr, :cr, :cro, :var]
     n_methods = length(all_method_symbols)
 
     worker_string = join(["pod_", lpad(string(POD_ID), 3, '0'), "worker_", lpad(string(myid()), 3, '0')])

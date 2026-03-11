@@ -75,7 +75,7 @@ function run_many_all(T::Type{<:AbstractParameters}, input_generator::Function, 
     for sample in 1:n_samples
         sample_string = join(["_sample_", lpad(string(sample), 3, '0')])
         sample_seed = join([worker_string, sample_string])
-        trial_seed = join([sample_seed, "_trial_001"]) # to be consistent with orignal implementation (although this is ruined again by pods)
+        trial_seed = join([sample_seed, "_trial_001"])
 
         @debug timestamp("Generating parameters for sample $sample...")
 

@@ -1,7 +1,8 @@
 using PyPlot
 PyPlot.svg(false)
 
-mmpi = 25.4 # mm per inch
+mmpi = 25.4 # mm per inch (matplotlib)
+# ppmm = 2.834646 # points per mm (Plots GR to illustrator)
 
 rcParams = PyPlot.PyDict(PyPlot.matplotlib."rcParams")
 rcParams["svg.fonttype"] = "none"
@@ -19,6 +20,9 @@ using Plots: HSV, hex, Colorant
 function hexHSV(H, S, V)
     return "#" * hex(HSV(H, S, V))
 end
+function hexHSV(color::HSV{Float64})
+    return hexHSV(color.h, color.s, color.v)
+end
 function mix_alpha(color::String, alpha::Float64)
     colorHSV = HSV(parse(Colorant, color))
     return hexHSV(colorHSV.h, alpha*colorHSV.s, (1-alpha) + alpha*colorHSV.v)
@@ -33,7 +37,7 @@ end
 
 # Define format for each depicted method
 method_formats = Dict(
-    :s => method_format("Spiking", "S", "#3da44d", "#1e5226"),
+    :s => method_format("Spiking", "S", "#56c456", "#1e5226"),
     :hdr => method_format("History-dependent rate", "HDR", "#224a22", "#3f6b2e"),
     :or => method_format("Ordinary rate (naive)", "Ord", "#ababab", "#ababab"),
     :op => method_format("Optimised kernels (per neuron)", "Opt", "#53538a", "#53538a"),

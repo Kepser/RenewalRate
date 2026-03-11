@@ -76,7 +76,7 @@ end
 
         all_values_by_method = Dict(
             :s => Dict(
-                :vars => [normalisation_consts, normalisation_consts_out],
+                :var => [normalisation_consts, normalisation_consts_out],
                 :FR => [FRs]
             ),
             :gr => Dict(

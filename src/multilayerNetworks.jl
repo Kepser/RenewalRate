@@ -366,7 +366,7 @@ function fit_and_run_optimized_rate(network_params::ff_params{T}; network_params
             delay = g.delay # ms
         )
         external_input_train = generate_gaussian_input(P, g_train, seed=seed_train)
-        lambda_in_train = 30 * external_input_train # multiply by α explicitly. α=30 for Gaussian input
+        lambda_in_train = 30 * external_input_train # multiply by α explicitly. α=30 for Gaussian input (both SRM0 and LIF)
         network_params_train = ff_params{T}(F, G, J, lambda_in_train, hidden_parameters, out_parameters, g_train)
     else
         g_train = network_params_train.g
