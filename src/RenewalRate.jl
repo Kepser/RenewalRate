@@ -68,6 +68,7 @@ export
     run_spiking,
     run_spiking_alt,         # LIF only: conventional LIF reset implementation
     run_history_dependent_rate,
+    run_history_dependent_rate_ISI,
     run_ordinary_rate,
     run_ordinary_rate_cascade,
     run_cascade_rate,

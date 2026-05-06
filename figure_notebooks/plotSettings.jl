@@ -1,3 +1,4 @@
+using Plots: HSV, hex, Colorant # this should be loaded before pyplot to avoid error
 using PyPlot
 PyPlot.svg(false)
 
@@ -15,7 +16,6 @@ rcParams["figure.figsize"] = (40 / mmpi, 40 / mmpi)
 rcParams["figure.dpi"] = 108.79/1.25 # gives physical size when printed
 rcParams["lines.dashdot_pattern"] = [3.8, 1.6, 1.0, 1.6]
 
-using Plots: HSV, hex, Colorant
 
 function hexHSV(H, S, V)
     return "#" * hex(HSV(H, S, V))

@@ -272,3 +272,119 @@ function run_history_dependent_rate_old(network_params::ff_params{SRM0}; show_pr
     
     return h_r, h_out_r, r, all_lambda_r
 end
+
+
+# HDR for ISI estimation
+function run_history_dependent_rate_ISI(network_params::ff_params{SRM0}; show_progress::Bool=false)
+    # Unpack variables
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
+
+    buffer_size = Int(maximum(getproperty.(hidden_parameters, :s_max)) / g.dt) - 1 # -1, as eta(s_max) is never evaluated
+    age_array = (1:buffer_size)*g.dt
+    h_0 = getproperty.(hidden_parameters, :u_rest) # same shape as hidden_parameters
+    r_0 = gain(h_0, hidden_parameters, g) # same shape as hidden_parameters
+
+    Q = initialise_Q(h_0, r_0, buffer_size, hidden_parameters, g) # shape (buffer_size, n_layers, N)
+    ISIs = zeros(size(Q))
+
+    r = Array{Float64}(undef, g.n_steps + 1, n_layers, N)
+    r[1, :, :] .= r_0
+
+    h_r = Array{Float64}(undef, g.n_steps+1, n_layers, N)
+    h_r[1, :, :] = h_0
+
+    h_out_r = Array{Float64}(undef, g.n_steps+1, P)
+    h_out_r[1, :] .= out_parameters.u_rest
+
+    all_lambda_r = zeros(g.n_steps+1, n_layers+1, P)
+    all_lambda_r[:, 1, :] = lambda_in ./ J # = λ_0/J
+    for l in 1:n_layers; all_lambda_r[1, l+1, :] = G[l] * r[1, l, :] / N; end # Initialise first time step activity into lambda
+
+    I_in = zeros(n_layers, N)
+    I_out = zeros(P)
+
+    # Reformat some arrays into more efficient shape
+    lambdas = [copy(transpose(all_lambda_r[:, l, :])) for l in 1:n_layers+1] # shape (n_layers+1, (P, T))
+
+    # scratch arrays
+    all_exps = similar(Q) # same shape as Q
+    eta_array_all = Array{Float64}(undef, buffer_size, n_layers, N)
+    for I in CartesianIndices(Base.tail(size(all_exps)))
+        eta_array_all[:, I] = eta(age_array, hidden_parameters[I])
+        rhos = f(h_r[1, I] .+ eta_array_all[:, I], hidden_parameters[I])
+        all_exps[:, I] .= exp.(-rhos .* g.dt)
+    end
+
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc="Hist.Dep:", enabled=show_progress)
+    for step in 2:g.n_steps+1
+        # Get synaptic input per layer
+        @inbounds for l in 1:n_layers
+            if step > g.delay_steps
+                mul!(view(I_in, l, :), F[l], view(lambdas[l], :, step-g.delay_steps)) # λ_1 is input layer
+                @views I_in[l, :] .*= J
+            else
+                @views I_in[l, :] .= 0
+            end
+        end
+        
+        # Shift buffer per neuron
+        shift_first_dimension!(Q, 1) # move Q buffer back one in time
+        copy!(view(Q, 1, :, :), view(r, step-1, :, :)) # k=0 gives activity itself, no dt!
+
+        s_range = 1:min(buffer_size, step-1) # buffer_size = k_max-1
+
+        # Per-neuron update
+        @inbounds Threads.@threads for I in CartesianIndices((n_layers, N))
+            # Update potential
+            h_r[step, I] = update_potential(h_r[step-1, I], I_in[I], hidden_parameters[I], g)
+            
+            # Update buffer based on h[step-1]
+            @views Q[2:end, I] .*= all_exps[1:end-1, I]
+
+            # Calculate new activity
+            sQ = 0.0
+            exp_inst = exp(-f(h_r[step, I], hidden_parameters[I]) * g.dt)
+            @inbounds @simd for k in 1:buffer_size
+                all_exps[k, I] = exp(-f(h_r[step, I] + eta_array_all[k, I], hidden_parameters[I]) * g.dt)
+            end
+            @inbounds @simd for k in 1:buffer_size
+                sQ += (all_exps[k, I] - exp_inst) * Q[k, I]
+            end
+            r[step, I] = ((1 - exp_inst)/g.dt) - sQ
+
+            # Addition: Compute expected ISIs
+            @inbounds @simd for s in s_range
+                ISIs[s, I] += (1 - all_exps[s, I]) * Q[s, I]
+            end
+        end
+
+        # Project activity to lambda space
+        @inbounds for l in 1:n_layers
+            @views mul!(lambdas[l+1][:, step], G[l], r[step, l, :])
+            @views lambdas[l+1][:, step] ./= N
+        end
+
+        # Output neurons update
+        if step > g.delay_steps
+            @views copy!(I_out, lambdas[end][:, step-g.delay_steps])
+            I_out .*= J * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+        end # I_out=0 default
+        @views broadcast!(update_potential, h_out_r[step, :], h_out_r[step-1, :], I_out, out_parameters, g)
+        
+        next!(progress) # update progress bar
+    end
+    finish!(progress)
+
+    # Reformat lambdas back into common shape
+    for l in 1:n_layers+1
+        @views copy!(all_lambda_r[:, l, :], transpose(lambdas[l]))
+    end
+
+    # Normalise ISIs based on expected number of intervals
+    # NOTE: larger intervals get less datapoints by design. This computes the density E(n_k) / E(sum_k n_k) rather than E(n_k / sum_k n_k)
+    @inbounds @simd for I in CartesianIndices((n_layers, N))
+        ISIs[:, I] ./= sum(view(r, :, I)) - 1 # -1 as #intervals = #spikes-1
+    end
+    
+    return h_r, h_out_r, r, all_lambda_r, ISIs
+end
