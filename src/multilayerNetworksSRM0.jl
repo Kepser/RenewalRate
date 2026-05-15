@@ -383,7 +383,7 @@ function run_history_dependent_rate_ISI(network_params::ff_params{SRM0}; show_pr
     # Normalise ISIs based on expected number of intervals
     # NOTE: larger intervals get less datapoints by design. This computes the density E(n_k) / E(sum_k n_k) rather than E(n_k / sum_k n_k)
     @inbounds @simd for I in CartesianIndices((n_layers, N))
-        ISIs[:, I] ./= sum(view(r, :, I)) - 1 # -1 as #intervals = #spikes-1
+        ISIs[:, I] ./= sum(view(r, :, I)) - (1/g.dt) # -1/dt as #intervals = #spikes-1
     end
     
     return h_r, h_out_r, r, all_lambda_r, ISIs
