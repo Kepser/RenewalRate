@@ -37,14 +37,19 @@ end
 
 # Define format for each depicted method
 method_formats = Dict(
-    :s => method_format("Spiking", "S", "#56c456", "#1e5226"),
-    :hdr => method_format("History-dependent rate", "HDR", "#224a22", "#3f6b2e"),
-    :or => method_format("Ordinary rate (naive)", "Ord", "#ababab", "#ababab"),
-    :op => method_format("Optimised kernels (per neuron)", "Opt", "#53538a", "#53538a"),
-    :opg => method_format("Optimised kernel (global)", "OptG", "#53538a", "#53538a"),
-    :lr => method_format("Linear-Nonlinear Cascade", "LinRes", "#507aa3", "#6e7d8a")
+    :s => method_format("Spiking", "S", "#76c265", "#1e5226"),
+    :hdr => method_format("History-dependent rate", "HDR", "#18441a", "#3f6b2e"),
+    :or => method_format("Ordinary rate", "Ord", "#ababab", "#ababab"),
+    :op => method_format("Optimised kernels (per neuron)", "OptN", "#53538a", "#53538a"),
+    :opg => method_format("Optimised kernel (shared)", "Opt", "#53538a", "#53538a"),
+    :lr => method_format("Linear response", "LinRes", "#507aa3", "#6e7d8a")
 )
 all_methods = collect(keys(method_formats))
+
+# Define colors per layer
+colors_light = ["#33a3dc", "#e17c51", "#ef5ba1"]
+colors_dark = ["#003650", "#4e2207", "#560934"]
+
 nothing
 
 

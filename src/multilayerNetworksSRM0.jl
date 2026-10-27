@@ -72,6 +72,103 @@ function run_spiking(network_params::ff_params{SRM0}; seed=nothing, show_progres
 end
 
 
+function run_spiking_hazard(network_params::ff_params{SRM0}; seed=nothing, show_progress::Bool=false)
+    if !isnothing(seed)
+        Random.seed!(seed) # Set seed if specified
+    end
+    # Unpack variables
+    @unpack F, G, J, lambda_in, hidden_parameters, out_parameters, g, N, P, n_layers = network_params
+
+    if n_layers == 1 && P == 1
+        @warn "Warning! Make sure seed is different from parameter generation to avoid correlated initialisation!"
+    end
+
+    h = Array{Float64}(undef, g.n_steps+1, n_layers, N) # Input potential of all hidden neurons
+    h[1, :, :] = getproperty.(hidden_parameters, :u_rest)
+
+    h_out = Array{Float64}(undef, g.n_steps+1, P) # Input potential of all output neurons
+    h_out[1, :] .= out_parameters.u_rest
+
+    all_lambda = zeros(g.n_steps+1, n_layers+1, P)
+    all_lambda[:, 1, :] = lambda_in ./ J # = λ_0/J
+
+    did_spike = zeros(Bool, g.n_steps+1, n_layers, N)
+    # Generate spike distribution at end of step=1 (lss=1 to lss=-(k_max-2))
+    last_spikes_step = generate_last_spikes(view(h, 1, :, :), hidden_parameters, g) .+ 1 # from individual parameters
+    did_spike[1, :, :] = (last_spikes_step .== 1)
+    for l in 1:n_layers; all_lambda[1, l+1, :] = G[l] * did_spike[1, l, :] / g.dt / N; end # Initialise first time step activity into lambda
+
+    # Helper arrays
+    p_spikes = Array{Float64}(undef, N)
+    I_in = zeros(N)
+    I_out = zeros(P)
+
+    # Linearly interpolate the gain function of every neuron
+    lerps = Array{Any}(undef, n_layers, N)
+    gain_progress = Progress(N, showspeed=true, dt=max(0.1, N*n_layers*1e-5), desc="Find ϕ's:", enabled=show_progress)
+    update!(gain_progress, 0)
+    Threads.@threads for i in 1:N
+        for layer in 1:n_layers
+            gain_i = gain(DEFAULT_H_RANGE, hidden_parameters[layer, i], g)
+            lerps[layer, i] = linear_interpolation(DEFAULT_H_RANGE, gain_i, extrapolation_bc = Flat()) # outside region = nearest point value
+        end
+        next!(gain_progress)
+    end
+    finish!(gain_progress)
+
+    function gain_approx!(dest::AbstractArray, h_array::AbstractArray, lerps_array::AbstractArray)
+        # for slices, dest should be a view not a copy!
+        for I in eachindex(h_array)
+            dest[I] = lerps_array[I](h_array[I])
+        end
+        return dest
+    end
+
+    hazards = Array{Float64}(undef, g.n_steps+1, n_layers, N) # Spiking probability / dt
+    @views gain_approx!(hazards[1, :, :], h[1, :, :], lerps)
+
+    progress = Progress(g.n_steps, showspeed=true, dt=max(0.1, P*N*n_layers*g.n_steps*1e-9), desc=" Spiking:", enabled=show_progress)
+    @inbounds for step in 2:g.n_steps+1
+        for l in 1:n_layers
+
+            if step > g.delay_steps
+                mul!(I_in, F[l], view(all_lambda, step-g.delay_steps, l, :)) # λ_1 is input layer
+                I_in .*= J
+            else
+                I_in .= 0
+            end
+
+            @views broadcast!(update_potential, h[step, l, :], h[step-1, l, :], I_in, hidden_parameters[l, :], g)
+            # @views gain_approx!(hazards[step, l, :], h[step, l, :], lerps[l, :])
+            # @views p_spikes .= 1.0 .- exp.(-hazards[step, l, :]*g.dt)
+
+            
+            p_spikes = 1.0 .- exp.(-f(eta((step .- last_spikes_step[l, :])*g.dt, hidden_parameters[l, :]) .+ h[step, l, :], hidden_parameters[l, :])*g.dt)
+            hazards[step, l, :] .= p_spikes / g.dt
+    
+            did_spike[step, l, :] = rand(N) .< p_spikes
+            last_spikes_step[l, did_spike[step, l, :]] .= step
+
+            @views mul!(all_lambda[step, l+1, :], G[l], did_spike[step, l, :])
+            all_lambda[step, l+1, :] ./= (N*g.dt)
+            # all_lambda[step, l+1, :] = G[l] * did_spike[step, l, :] / g.dt / N
+        end
+
+        if step > g.delay_steps
+            @views copy!(I_out, all_lambda[step-g.delay_steps, end, :])
+            I_out .*= J * sqrt(P) # factor sqrt(P) as hidden layers receive P inputs, and output receives 1
+        end
+        @views broadcast!(update_potential, h_out[step, :], h_out[step-1, :], I_out, out_parameters, g)
+
+        next!(progress) # update progress bar
+    end
+    finish!(progress)
+
+
+    return h, h_out, did_spike, all_lambda, hazards
+end
+
+
 ##########################
 # History-Dependent Rate #
 ##########################
