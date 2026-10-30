@@ -260,7 +260,7 @@ function estimate_linear_response(I0::Number, dI::Number, p::AbstractLIF, g::glo
 
     Q = initialise_Q(I0, r0, buffer_size, p, g) # shape (buffer_size)
 
-    r = Array{Float64}(undef, g.n_steps + 1)
+    r = Array{Float64}(undef, g.n_steps+1)
     r[1] = r0
 
     h_free = Array{Float64}(undef, g.n_steps+1)
@@ -274,7 +274,7 @@ function estimate_linear_response(I0::Number, dI::Number, p::AbstractLIF, g::glo
 
     for step in 2:g.n_steps+1
         # Step 1: Update potential
-        I_in = step > g.delay_steps ? I[step-g.delay_steps] : (I0 - p.u_rest)
+        I_in = I[step-1] # rate responds to pulse on step 2
         h_free[step] = update_potential(h_free[step-1], I_in, p, g)
 
         # Step 2: Update Q distribution (see notes below)
@@ -300,7 +300,7 @@ function estimate_linear_response(I0::Number, dI::Number, p::AbstractLIF, g::glo
         r[step] = ((1 - exps_inst)/g.dt) - sum((exps_now .- exps_inst) .* Q)
     end
 
-    G_est = (r .- r0)*g.dt/dI
+    G_est = (r[2:end] .- r0)*g.dt/dI # drop first step as it is just stationary state. response starts at step 2.
     G_est /= sum(G_est)
     
     return G_est

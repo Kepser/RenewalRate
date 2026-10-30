@@ -5,10 +5,6 @@ using StatsBase: mean, std, var # for mean, var, ...
 using DataFrames
 using ProgressMeter
 
-
-########################
-# ONLINE CANNOT BE USED FOR MULTIPLE TRIALS, ONLY MULTIPLE SAMPLES
-
 function get_stats(values::AbstractArray{Float64})
     # calculate mean and std across neurons for 2d arrays
     @assert ndims(values) == 2

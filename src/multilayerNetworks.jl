@@ -143,8 +143,8 @@ end
 
 # Default (α, J) configurations
 const DEFAULT_MULTISTEP     = (α=14, J=1.0)
-const DEFAULT_GAUSSIAN_SRM0 = (α=30, J=1.4, linearisation_fraction=1.4)
-const DEFAULT_GAUSSIAN_LIF  = (α=30, J=0.71, linearisation_fraction=0.3)
+const DEFAULT_GAUSSIAN_SRM0 = (α=30, J=1.4, linearisation_fraction=1.6)
+const DEFAULT_GAUSSIAN_LIF  = (α=30, J=0.71, linearisation_fraction=0.2)
 
 
 #################
@@ -398,8 +398,8 @@ function run_cascade_rate(network_params::ff_params{<:AbstractParameters}; show_
     k_length = min(g.n_steps+1, k_length)
     g_LR = global_parameters(
         dt = g.dt,   # ms
-        T = g.dt*(k_length-1), # ms
-        delay = g.delay-g.dt # ms
+        T = g.dt*k_length, # ms
+        delay = g.dt # ms # NO EXPLICIT DELAY HANDLING HERE!
     )
     dI = 0.1 # mV
 
@@ -414,7 +414,6 @@ function run_cascade_rate(network_params::ff_params{<:AbstractParameters}; show_
         next!(LR_progress)
     end
     finish!(LR_progress)
-    # No need to reverse the kernel
 
     # Run cascade rate model with generated neuron-specific kernels
     return run_cascade_rate(network_params, all_G_est, show_progress=show_progress)
