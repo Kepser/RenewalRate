@@ -163,8 +163,8 @@ function run_single_cascade_rate(simulation_params::sn_params{SRM0}; show_progre
     lr_length = min(g.n_steps+1, lr_length)
     g_LR = global_parameters(
         dt = g.dt,   # ms
-        T = g.dt*(lr_length-1), # ms
-        delay = g.delay-g.dt # ms
+        T = g.dt*lr_length, # ms
+        delay = g.dt # ms # NO EXPLICIT DELAY HANDLING HERE!
     )
     dI = 0.1 # mV
 

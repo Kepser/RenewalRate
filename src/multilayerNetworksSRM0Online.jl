@@ -4,10 +4,10 @@ using LinearAlgebra # for BLAS.ger!. in run_spiking_online
 ######################
 # Network parameters #
 ######################
+
 function generate_ff_params_tau(::Type{SRM0}, N::Int, P::Int, tau_eta::Float64,
                                 n_layers::Int, lambda_in::AbstractArray;
-                                homogeneous_parameters::Union{Nothing, SRM0}=nothing,
-                                hidden_parameters::Union{Nothing, SRM0}=nothing,
+                                hidden_parameters::Union{Nothing, SRM0, AbstractArray{SRM0, 2}}=nothing,
                                 α::Number=1,
                                 J::Number=1,
                                 g::global_parameters=DEFAULT_GLOBAL_PARAMETERS,
@@ -20,11 +20,9 @@ function generate_ff_params_tau(::Type{SRM0}, N::Int, P::Int, tau_eta::Float64,
     # Parameters
     out_parameters = SRM0_parameters(u_rest=0.0)
     if isnothing(hidden_parameters)
-        if isnothing(homogeneous_parameters)
-            hidden_parameters = generate_parameters(SRM0, (n_layers, N), g; seed, tau_eta, eta_0) # default parameters with tau_eta and eta_0 overwritten
-        else
-            hidden_parameters = fill(homogeneous_parameters, (n_layers, N))
-        end
+        hidden_parameters = generate_parameters(SRM0, (n_layers, N), g; seed, tau_eta, eta_0) # default parameters with tau_eta and eta_0 overwritten
+    elseif isa(hidden_parameters, T) # If hidden_parameters is a single value, use it to define all parameters
+        hidden_parameters = fill(hidden_parameters, (n_layers, N))
     else
         size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must be of size (n_layers, N)!"))
     end

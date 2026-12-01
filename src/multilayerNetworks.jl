@@ -111,12 +111,11 @@ Generate parameters for a feedforward network, including neuron-specific paramet
 The first argument specifies the type of network, and should be one of [SRM0, LIF, LIF_discrete]
 (aliases for [SRM0_parameters, LIF_parameters, LIF_parameters_discrete]).
 
-If `homogeneous_parameters` or `hidden_parameters` is specified, these are used instead of generating
-new parameters, where the latter takes priority in case both are supplied.
+If `hidden_parameters` is specified (either as single entry or matrix), it is used instead of generating
+new parameters. Single entry results in all neurons having the same parameters.
 """
 function generate_ff_params(::Type{T}, N::Int, P::Int, n_layers::Int, lambda_in::AbstractArray;
-                            homogeneous_parameters::Union{Nothing, T}=nothing,
-                            hidden_parameters::Union{Nothing, T}=nothing,
+                            hidden_parameters::Union{Nothing, T, AbstractArray{T, 2}}=nothing,
                             α::Number=1,
                             J::Number=1,
                             g::global_parameters=DEFAULT_GLOBAL_PARAMETERS,
@@ -125,11 +124,9 @@ function generate_ff_params(::Type{T}, N::Int, P::Int, n_layers::Int, lambda_in:
     # Parameters
     out_parameters = T(u_rest=0.0)
     if isnothing(hidden_parameters)
-        if isnothing(homogeneous_parameters)
-            hidden_parameters = generate_parameters(T, (n_layers, N), g, seed=seed)
-        else
-            hidden_parameters = fill(homogeneous_parameters, (n_layers, N))
-        end
+        hidden_parameters = generate_parameters(T, (n_layers, N), g, seed=seed)
+    elseif isa(hidden_parameters, T) # If hidden_parameters is a single value, use it to define all parameters
+        hidden_parameters = fill(hidden_parameters, (n_layers, N))
     else
         size(hidden_parameters) == (n_layers, N) || throw(ArgumentError("hidden_parameters must be of size (n_layers, N)!"))
     end
